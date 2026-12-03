@@ -337,10 +337,13 @@ describe('disconnectGrant', () => {
     expect(mockRemoved).toEqual([]);
   });
 
-  it('reports gone when the server no longer has it', async () => {
+  // Staging S2 (3 Dec): the grant came from connector-auth-staging, the app's grant-scopes (production, not yet
+  // deployed) answered 404, and Disconnect left the grant in place while Claude kept working. A 404 never proves
+  // the grant is gone, so the app deletes it itself.
+  it('still deletes the grant directly when the server answers 404', async () => {
     const { d } = deps([res(404)]);
-    await expect(disconnectGrant('u1', 'g1', d)).resolves.toBe('gone');
-    expect(mockRemoved).toEqual([]);
+    await expect(disconnectGrant('u1', 'g1', d)).resolves.toBe('direct');
+    expect(mockRemoved).toEqual(['/connector/grants/u1/g1']);
   });
 
   it.each([

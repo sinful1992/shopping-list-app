@@ -256,12 +256,12 @@ const grantsPath = (uid: string) => `/connector/grants/${uid}`;
  */
 export async function disconnectGrant(
   uid: string, gid: string, deps: AuthDeps = defaultAuthDeps(),
-): Promise<'server' | 'direct' | 'gone'> {
+): Promise<'server' | 'direct'> {
   try {
     await setGrantScopes(gid, [], deps);
     return 'server';
-  } catch (e) {
-    if (e instanceof GrantScopesError && e.code === 'not_found') return 'gone';
+  } catch {
+    // Any failure, 404 included, ends in the direct delete: a 404 never proves the grant is gone.
     await remove(ref(getDatabase(), `${grantsPath(uid)}/${gid}`));
     return 'direct';
   }

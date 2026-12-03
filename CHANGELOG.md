@@ -37,6 +37,11 @@ All notable changes to this project will be documented in this file.
 - `docs/connector/`: design + threat model for the hosted Claude connector every user can add (task 220): OAuth with each user's own account, tickable permissions, rules run as that user; Supabase Edge Functions + Firebase Hosting (free plans). Draft v3 for review (adds revoking permissions + key rotation), no code yet.
 - README + `.env.example`: a local release build needs the RevenueCat `goog_` key (a `test_` key closes the app on start, task 158); `.env.example` now lists every key CI writes (SUPABASE_URL, SUPABASE_ANON_KEY, REVENUECAT_ANDROID_API_KEY were missing). 1.54.38 entry corrected: that release was CI-built, not built locally.
 
+## [1.55.2] - 2026-12-03
+
+### Fixed
+- Settings → Connected apps → Disconnect now always removes the connection. When the connector server answered 404, the app took that as "already gone" and kept the grant, so Claude kept working (found on staging S2: the grant came from the staging server, the app asks production). Any failed server call now ends in the direct delete (task 220).
+
 ## [1.55.1] - 2026-12-03
 
 ### Fixed
