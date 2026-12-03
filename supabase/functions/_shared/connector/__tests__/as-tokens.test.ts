@@ -24,15 +24,15 @@ async function newKey(kid: string) {
   const jwk = (await subtle.exportKey('jwk', kp.privateKey)) as any;
   return { kid, jwk: { kty: 'EC', crv: 'P-256', x: jwk.x, y: jwk.y, d: jwk.d, kid }, priv: kp.privateKey };
 }
-const pub = (k: any) => { const { d, ...rest } = k.jwk; return rest; };
+const pub = (k: any) => { const { d: _d, ...rest } = k.jwk; return rest; };
 const setKeys = (...ks: any[]) => { ENV.CONNECTOR_SIGNING_JWK = JSON.stringify({ keys: ks }); };
 
 const b64u = (b: Buffer | Uint8Array) => Buffer.from(b).toString('base64url');
 const part = (o: unknown) => b64u(Buffer.from(JSON.stringify(o)));
 
 /** Build a token by hand, signed (ES256) with any key, with any header and claims. */
-async function forge(priv: CryptoKey, header: object, claims: object): Promise<string> {
-  const input = `${part(header)}.${part(claims)}`;
+async function forge(priv: CryptoKey, header: object, body: object): Promise<string> {
+  const input = `${part(header)}.${part(body)}`;
   const sig = await subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, priv, Buffer.from(input));
   return `${input}.${b64u(new Uint8Array(sig))}`;
 }

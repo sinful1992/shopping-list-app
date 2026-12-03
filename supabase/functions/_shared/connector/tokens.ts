@@ -125,7 +125,7 @@ async function loadKeys(raw: string): Promise<KeySet> {
   return { signKid: (keys[0] as { kid: string }).kid, sign: sign as CryptoKey, verify }
 }
 
-function keys(): Promise<KeySet> {
+function keySet(): Promise<KeySet> {
   const raw = cenv('SIGNING_JWK')
   if (!raw) return Promise.reject(new TokenError('server_error', 'signing keys not set'))
   if (raw !== _keysFor || !_keys) {
@@ -164,7 +164,7 @@ export async function signAccessToken(
   config()
   checkIdentity(c.sub, c.client_id, c.gid, 'server_error')
   try { parseScope(c.scope) } catch { throw new TokenError('server_error', 'bad scope') }
-  const k = await keys()
+  const k = await keySet()
   const iat = Math.floor(now / 1000)
   const claims: AccessClaims = {
     iss: ISSUER, aud: MCP_URL, sub: c.sub, client_id: c.client_id, gid: c.gid, scope: c.scope,
@@ -182,7 +182,7 @@ export async function signAccessToken(
  */
 export async function verifyAccessToken(jwt: string, now: number = Date.now()): Promise<AccessClaims> {
   config()
-  const k = await keys()
+  const k = await keySet()
   const invalid = (why: string) => new TokenError('invalid_token', why)
   if (typeof jwt !== 'string' || jwt.length > MAX_TOKEN_LENGTH) throw invalid('bad token')
   const parts = jwt.split('.')
