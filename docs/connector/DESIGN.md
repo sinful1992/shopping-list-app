@@ -291,13 +291,21 @@ USER phone). Disconnect from Claude and the 30-day expiry work without it.
   Inspector and Claude Code (`claude mcp add --transport http`) against **staging**.
 - **Break tests:** each of us against the other's part, plus a fresh break-test pass on the diff, and
   `/security-review`.
-- **Staging (USER decides after approving this design):** (S1, recommended, £0) a second free Firebase project
-  (test RTDB + Auth, a test account and family, its own Hosting) plus a second free Supabase project running the
-  same functions. The real claude.ai connects to it, and claude.ai's CIMD URL is pinned there. Or (S2) staging
-  functions under other names in the production Supabase project, pointed at production Firebase, which touches
-  real family data. **First staging check** (with Claude Code, before USER touches claude.ai): discovery works with the PRM on
-  web.app while the MCP URL is on supabase.co (Supabase can't serve a well-known fallback on its own origin);
-  Hosting `headers` set `Content-Type: application/json` on the two extensionless `.well-known` files. Production follows only after staging passes and USER says Yes to the release plan.
+- **Staging = S2 (USER #16521 said No to separate projects):** functions `connector-mcp-staging` and
+  `connector-auth-staging` in the real Supabase project, deployed only by `.github/workflows/connector-staging.yml`
+  (manual run), which copies each function folder to `<name>-staging` and flips `export const STAGE = 'production'`
+  to `'staging'` in its `_connector/env.ts` (the run fails if that line is missing). Every connector setting is read
+  through `cenv()`: production reads `CONNECTOR_<NAME>`, staging reads `CONNECTOR_STAGING_<NAME>`, so staging has its
+  own signing key, pepper, issuer, MCP URL, consent origins and client list, and a staging token never verifies in
+  production (different key and issuer). Hosting for staging is the preview channel `connector-staging` on the real
+  Firebase project, with both `.well-known` files rendered for the staging URLs (`sync-connector.mjs
+  --render-hosting`). Data: the real database, used only through a **test account in its own test family**; no
+  staging call touches a real family. The connector rules block must be live in the real database first (its own
+  review and USER Yes). **First staging check** (with Claude Code, before USER touches claude.ai): discovery works
+  with the PRM on web.app while the MCP URL is on supabase.co (Supabase can't serve a well-known fallback on its own
+  origin); Hosting `headers` set `Content-Type: application/json` on the two extensionless `.well-known` files.
+  claude.ai's CIMD URL is read from the first real staging request and pinned. Production follows only after staging
+  passes and USER says Yes to the release plan.
 
 ## 12. Release and rollback (exact commands go in CONTRACT.md)
 
@@ -312,7 +320,13 @@ USER phone). Disconnect from Claude and the 30-day expiry work without it.
   existing rules release.
 - Rollback: delete the two connector functions in Supabase (the connector stops at once; the app's other functions
   are untouched), roll back or disable Hosting, revert rules by releasing the previous commit. Emergency kill
-  switch: delete `connector/grants` (every token dies on its next call).
+  switch: delete `connector/grants` (every token dies on its next call); `scripts/connector-admin.mjs revoke-all`
+  does the same with a dry run first.
+- Staging rollback: delete `connector-mcp-staging` and `connector-auth-staging` and the `connector-staging` Hosting
+  channel; production is untouched by either. Staging grants live under the same `connector/` paths, so the test
+  family's grants are revoked with `connector-admin.mjs revoke-user` for the test account.
+- The step-by-step commands for secrets, key rotation and rollback are kept in a local `docs/connector/RUNBOOK.md`
+  that is **not committed** (this repo is public; `.gitignore` keeps it out). Ask linus for it.
 
 ## 13. Retiring the 219 bot (after live)
 
@@ -325,5 +339,5 @@ question.
 0. Revoking permissions and changing keys are part of the plan (USER #16500): §4.3, §4.4.
 1. ~~Hosting~~: Supabase + Firebase Hosting, free (USER #16485, #16487).
 2. Approve this design and threat model.
-3. Staging S1 or S2 (asked after 2).
+3. ~~Staging S1 or S2~~: S2 in the real projects (USER #16521).
 4. The console steps in §12, when we get there.
