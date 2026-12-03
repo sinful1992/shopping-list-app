@@ -12,7 +12,9 @@ STAGED=$(git diff --cached --name-only)
 
 # --- Version check ---
 PACKAGE_STAGED=$(echo "$STAGED" | grep -c '^package\.json$')
-SRC_STAGED=$(echo "$STAGED" | grep -cE '^(src/|supabase/|android/|ios/)')
+# The hosted Claude connector (task 220) deploys on its own, not with the app, so its server code does not
+# need an app version bump (ada #16524). Changelog entries for it are added by hand under [Unreleased].
+SRC_STAGED=$(echo "$STAGED" | grep -vE '^supabase/functions/(connector-[^/]*|_shared/connector)/' | grep -cE '^(src/|supabase/|android/|ios/)')
 
 if [ "$PACKAGE_STAGED" -gt 0 ]; then
   # package.json is staged — validate the version was actually incremented

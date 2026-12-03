@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- `supabase/functions/_shared/connector/db.ts`: the hosted connector's database client (task 220). Every call runs the database rules as someone: `asUser(uid)` (override exactly `{"uid":…}`, strict uid allow-list) or `asSvc()` (only `connector/` paths, refused before any request otherwise). ETag conditional writes, `rateLimit` fixed-window counters, right-most-XFF `clientIp`, and its own narrow `CONNECTOR_DB_SERVICE_ACCOUNT` key (never `FIREBASE_SERVICE_ACCOUNT`). Tests `rs-db` (59 unit + 10 against the RTDB emulator with `CONNECTOR_EMULATOR_URL`).
 - `mcp/`: a Claude connector (MCP server, stdio) for the family lists (task 219). It signs in as a normal "Claude" family member over the Firebase REST APIs, so the database rules limit it to that family; no admin key, nothing deployed. Tools: list_lists, get_list, create_list, add_items, add_shopping_text, delete_list (only lists it made). Root jest/eslint/knip now skip `mcp/` (own package and tests). The duplicate skip in add_items compares name + pack size, so Milk 500ml and Milk 1L are both added while a retry adds nothing.
 
 ### Docs

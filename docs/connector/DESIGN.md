@@ -146,8 +146,9 @@ request.
   header; rotation = add a new key, sign with it, keep the old public key for 15 min). Claims: `iss`, `aud` = MCP
   URL, `sub` = Firebase uid, `client_id`, `gid` = grant id, `scope`, `iat`, `exp` (iat + 600), `jti`. The resource
   server verifies the signature (ES256 only), `iss`, `aud`, `exp` (30 s skew), **then reads
-  `connector/grants/<sub>/<gid>`** and checks it exists, its `client_id` equals the token's, and the token's scope
-  is a subset of the grant's current scope.
+  `connector/grants/<sub>/<gid>`** and checks it exists and its `client_id` equals the token's. The **effective
+  scope is the token's scope ∩ the grant's current scope** (ada #16504), so unticking a permission narrows live
+  tokens at once without failing the calls that are still allowed.
 - **Refresh token:** 256-bit random, opaque. Only `HMAC-SHA256(pepper, token)` is stored (`CONNECTOR_TOKEN_PEPPER`,
   a Supabase secret), in the **svc-only** `connector/refresh/<gid>`, never in the user-readable grant. Every refresh
   rotates it. Reuse of an already-rotated token **outside a 30 s grace window** revokes the whole grant (theft
