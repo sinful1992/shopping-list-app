@@ -47,6 +47,9 @@ local process on a Claude Code user's machine. H. Someone who compromised our se
 
 - T10: anyone holding the connector's database key or controlling its functions can act as any user. This is inherent to a hosted connector.
   We limit it but can't remove it.
+- T10 also: the narrow key limits a leak of the connector's own secret, but someone who compromises the Supabase
+  project itself also reaches the existing full-power `FIREBASE_SERVICE_ACCOUNT` that the app's notification
+  functions already keep there. That risk exists today, independent of the connector.
 - Disconnect from Claude alone leaves a dormant grant for up to 30 days. The tokens exist only in Claude's
   storage. The user can remove the grant in the app.
 - An app user who grants `lists:write` lets Claude add items that every family member sees. That is the

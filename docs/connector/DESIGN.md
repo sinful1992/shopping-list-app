@@ -266,7 +266,9 @@ USER phone). Disconnect from Claude and the 30-day expiry work without it.
   (test RTDB + Auth, a test account and family, its own Hosting) plus a second free Supabase project running the
   same functions. The real claude.ai connects to it, and claude.ai's CIMD URL is pinned there. Or (S2) staging
   functions under other names in the production Supabase project, pointed at production Firebase, which touches
-  real family data. Production follows only after staging passes and USER says Yes to the release plan.
+  real family data. **First staging check** (with Claude Code, before USER touches claude.ai): discovery works with the PRM on
+  web.app while the MCP URL is on supabase.co (Supabase can't serve a well-known fallback on its own origin);
+  Hosting `headers` set `Content-Type: application/json` on the two extensionless `.well-known` files. Production follows only after staging passes and USER says Yes to the release plan.
 
 ## 12. Release and rollback (exact commands go in CONTRACT.md)
 
