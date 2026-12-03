@@ -605,3 +605,49 @@ describe('profile repair', () => {
     expect(pathsWritten()).not.toContain(`transaction /users/${BOB}`);
   });
 });
+
+/**
+ * Task 220: the Claude connector keeps per-user records under connector/ (grants, lists it made, activity log).
+ * Deleting the account deletes them too, while the account still exists to be allowed to.
+ */
+describe('deleteUserAccount connector cleanup', () => {
+  const CONNECTOR = [`/connector/grants/${BOB}`, `/connector/made/${BOB}`, `/connector/audit/${BOB}`];
+
+  it('removes the connector grants, made-list records and activity log before the profile', async () => {
+    mockTree[`/users/${BOB}`] = bob({ familyGroupId: GROUP });
+    mockTree[`/familyGroups/${GROUP}`] = { memberIds: { [BOB]: true, other: true } };
+
+    await AuthenticationModule.deleteUserAccount(PASSWORD);
+
+    const written = pathsWritten();
+    for (const p of CONNECTOR) {
+      expect(written).toContain(`remove ${p}`);
+      expect(written.indexOf(`remove ${p}`)).toBeLessThan(written.indexOf(`remove /users/${BOB}`));
+    }
+    expect(mockCurrentUser.delete).toHaveBeenCalled();
+  });
+
+  it('still deletes the account when the connector records cannot be removed', async () => {
+    mockTree[`/users/${BOB}`] = bob();
+    CONNECTOR.forEach(p => mockDenied.add(p));
+
+    await expect(AuthenticationModule.deleteUserAccount(PASSWORD)).resolves.toBe(true);
+
+    expect(pathsWritten()).toContain(`remove /users/${BOB}`);
+    expect(mockCurrentUser.delete).toHaveBeenCalled();
+    expect(jest.requireMock('../CrashReporting').default.recordError).toHaveBeenCalled();
+  });
+
+  it('cleans up for an account that never joined a group as well', async () => {
+    mockTree[`/users/${BOB}`] = bob();
+    await AuthenticationModule.deleteUserAccount(PASSWORD);
+    for (const p of CONNECTOR) expect(pathsWritten()).toContain(`remove ${p}`);
+  });
+
+  it('touches nothing under connector/ when the user backs out of re-authentication', async () => {
+    mockTree[`/users/${BOB}`] = bob();
+    mockReauthError = { code: 'auth/wrong-password', message: 'wrong password' };
+    await AuthenticationModule.deleteUserAccount(PASSWORD).catch(() => undefined);
+    expect(pathsWritten().filter(p => p.includes('/connector/'))).toEqual([]);
+  });
+});

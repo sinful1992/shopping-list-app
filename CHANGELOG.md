@@ -30,6 +30,12 @@ All notable changes to this project will be documented in this file.
 - `docs/connector/`: design + threat model for the hosted Claude connector every user can add (task 220): OAuth with each user's own account, tickable permissions, rules run as that user; Supabase Edge Functions + Firebase Hosting (free plans). Draft v3 for review (adds revoking permissions + key rotation), no code yet.
 - README + `.env.example`: a local release build needs the RevenueCat `goog_` key (a `test_` key closes the app on start, task 158); `.env.example` now lists every key CI writes (SUPABASE_URL, SUPABASE_ANON_KEY, REVENUECAT_ANDROID_API_KEY were missing). 1.54.38 entry corrected: that release was CI-built, not built locally.
 
+## [1.55.0] - 2026-12-03
+
+### Added
+- Settings → **Connected apps** (task 220, DESIGN §4.3): every Claude connection you made, with its app name, when it connected and was last used, and one box per permission (see lists, create lists and add items, delete lists Claude made) that can only be unticked; unticking calls connector-auth `/grant-scopes` (your ID token, consent origin) and quick unticks are all kept (one request at a time per connection, newest wins). Unticking the last box, **Disconnect** and **Disconnect all** ask first; Disconnect goes through the server (drops the refresh token at once) and, if the server can't be reached, deletes the grant directly. **Activity** shows the newest 50 entries of what Claude did and connection events. Service `src/services/ConnectorGrants.ts` (test 67), screen test 16.
+- Deleting your account also disconnects every Claude connection and deletes your `connector/` grants, made-list records and activity log, before the profile; a failure there never blocks the deletion (tests 4).
+
 ## [1.54.42] - 2026-11-14
 
 ### Fixed
