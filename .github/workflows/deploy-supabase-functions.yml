@@ -52,3 +52,61 @@ jobs:
         run: |
           supabase secrets set FIREBASE_SERVICE_ACCOUNT='${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}' --project-ref $SUPABASE_PROJECT_ID
           supabase secrets set FIREBASE_DATABASE_URL='${{ secrets.FIREBASE_DATABASE_URL }}' --project-ref $SUPABASE_PROJECT_ID
+
+      # Task 220: the Claude connector (DESIGN §12). It goes out only once its production secrets exist, so a merge
+      # made before USER's console steps ships nothing of it. Staging uses connector-staging.yml instead.
+      - name: Claude connector - check its secrets
+        id: connector
+        env:
+          DB_SA: ${{ secrets.CONNECTOR_DB_SERVICE_ACCOUNT_JSON }}
+          JWK: ${{ secrets.CONNECTOR_SIGNING_JWK }}
+          PEPPER: ${{ secrets.CONNECTOR_TOKEN_PEPPER }}
+          FB_PROJECT: ${{ secrets.FIREBASE_PROJECT_ID }}
+        run: |
+          if [ -z "$JWK" ] && [ -z "$PEPPER" ]; then
+            echo "ship=false" >> "$GITHUB_OUTPUT"; echo "connector production keys not set: skipped"; exit 0
+          fi
+          for v in DB_SA JWK PEPPER FB_PROJECT; do
+            [ -n "${!v}" ] || { echo "::error::connector secret missing: $v"; exit 1; }
+          done
+          echo "ship=true" >> "$GITHUB_OUTPUT"
+
+      - name: Claude connector - secrets (never echoed)
+        if: steps.connector.outputs.ship == 'true'
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_ID: cwpzfsfjrlxekghfyqub
+          DB_SA: ${{ secrets.CONNECTOR_DB_SERVICE_ACCOUNT_JSON }}
+          JWK: ${{ secrets.CONNECTOR_SIGNING_JWK }}
+          PEPPER: ${{ secrets.CONNECTOR_TOKEN_PEPPER }}
+          FB_PROJECT: ${{ secrets.FIREBASE_PROJECT_ID }}
+          CLIENTS: ${{ secrets.CONNECTOR_CLIENTS }}
+        run: |
+          base="https://$SUPABASE_PROJECT_ID.supabase.co/functions/v1"
+          issuer="https://$FB_PROJECT.web.app"
+          clients=${CLIENTS:-'["https://claude.ai/oauth/claude-code-client-metadata"]'}
+          echo "$clients" | jq -e 'type == "array" and length > 0 and all(.[]; type == "string" and startswith("https://"))' >/dev/null \
+            || { echo "::error::CONNECTOR_CLIENTS is not a JSON array of https URLs"; exit 1; }
+          # Bash-quoted arguments: no dotenv parsing of the JSON values; output discarded (it lists names only).
+          supabase secrets set --project-ref "$SUPABASE_PROJECT_ID" \
+            "CONNECTOR_DB_SERVICE_ACCOUNT=$DB_SA" \
+            "CONNECTOR_SIGNING_JWK=$JWK" \
+            "CONNECTOR_TOKEN_PEPPER=$PEPPER" \
+            "CONNECTOR_ISSUER=$issuer" \
+            "CONNECTOR_MCP_URL=$base/connector-mcp" \
+            "CONNECTOR_CONSENT_ORIGINS=$issuer,https://$FB_PROJECT.firebaseapp.com" \
+            "CONNECTOR_CLIENTS=$clients" >/dev/null
+
+      - name: Claude connector - functions
+        if: steps.connector.outputs.ship == 'true'
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_ID: cwpzfsfjrlxekghfyqub
+        run: |
+          node scripts/sync-connector.mjs --check
+          for fn in connector-mcp connector-auth; do
+            grep -qx "export const STAGE = 'production' as 'production' | 'staging'" "supabase/functions/$fn/_connector/env.ts" \
+              || { echo "::error::$fn is not a production build"; exit 1; }
+          done
+          supabase functions deploy connector-mcp --no-verify-jwt
+          supabase functions deploy connector-auth --no-verify-jwt
