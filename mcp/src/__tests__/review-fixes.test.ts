@@ -93,3 +93,25 @@ describe('sortOrder, NFC, bare CR', () => {
     expect(r.added).toBe(2);
   });
 });
+
+describe('duplicate identity = name + pack size (Codex P2 on PR #78)', () => {
+  it('Milk 500g and Milk 1L are two items; the same pair again adds nothing', async () => {
+    const { svc } = setup();
+    const pair = [{ name: 'Oat Milk', unit: '500ml' }, { name: 'Oat Milk', unit: '1L' }];
+    expect((await svc.addItems('L1', pair)).added).toBe(2);
+    const again = await svc.addItems('L1', pair);
+    expect(again.added).toBe(0);
+    expect(again.skipped.map((s) => s.reason)).toEqual(['duplicate', 'duplicate']);
+  });
+  it('an existing sizeless Milk does not block Milk 2L, but blocks another sizeless milk', async () => {
+    const { svc } = setup();
+    const r = await svc.addItems('L1', [{ name: 'Milk', unit: '2L' }, { name: 'milk' }]);
+    expect(r.items.map((i) => i.name)).toEqual(['Milk']);
+    expect(r.skipped).toEqual([{ name: 'milk', reason: 'duplicate' }]);
+  });
+  it('1 L and 1000ml stay separate sizes, "1l" and "1 L" are the same', async () => {
+    const { svc } = setup();
+    const r = await svc.addItems('L1', [{ name: 'Water', unit: '1l' }, { name: 'Water', unit: '1 L' }, { name: 'Water', unit: '1000ml' }]);
+    expect(r.added).toBe(2);
+  });
+});

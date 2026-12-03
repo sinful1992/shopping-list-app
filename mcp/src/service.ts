@@ -16,6 +16,13 @@ interface RawItem { id?: string; name?: unknown; quantity?: unknown; unitQty?: u
 /** Lists written before status existed have none; the app treats them as active. */
 const statusOf = (l: RawList) => (typeof l.status === 'string' && l.status ? l.status : 'active');
 
+/**
+ * What makes two items "the same" for the duplicate skip: name plus pack size, so Milk 500g and Milk 1L are
+ * two items while an identical retry is still skipped (Codex review on PR #78).
+ */
+const identity = (i: { name?: unknown; measurementValue?: unknown; measurementUnit?: unknown }) =>
+  `${norm(i.name)}|${typeof i.measurementValue === 'number' && typeof i.measurementUnit === 'string' ? `${i.measurementValue}${i.measurementUnit.toLowerCase()}` : ''}`;
+
 const norm = (s: unknown) => String(s ?? '').normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
 
 export class ShoppingService {
@@ -154,7 +161,7 @@ export class ShoppingService {
     const list = this.resolve(ref, await this.rawLists(groupId));
     if (statusOf(list) !== 'active') throw new ToolError('invalid_input', `list "${String(list.name)}" is ${statusOf(list)}; add to an active list`);
     const existing = await this.rawItems(groupId, list.id);
-    const seen = new Set(existing.filter((i) => i.checked !== true).map((i) => norm(i.name)));
+    const seen = new Set(existing.filter((i) => i.checked !== true).map(identity));
     let sort = existing.reduce((m, i) => {
       const n = i.sortOrder === null || i.sortOrder === '' ? NaN : Number(i.sortOrder);
       return Number.isFinite(n) && n > m ? n : m;
@@ -174,10 +181,9 @@ export class ShoppingService {
         skipped.push({ name: [...rawName].length > 60 ? [...rawName].slice(0, 60).join('') + '…' : rawName, reason: e.message });
         continue;
       }
-      const key = norm(item.name);
-      if (seen.has(key) || seen.has(norm(rawName))) { skipped.push({ name: item.name, reason: 'duplicate' }); continue; }
+      const key = identity(item);
+      if (seen.has(key)) { skipped.push({ name: item.name, reason: 'duplicate' }); continue; }
       seen.add(key);
-      seen.add(norm(rawName));
       built.push(item);
       sort++;
     }

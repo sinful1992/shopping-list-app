@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
-- `mcp/`: a Claude connector (MCP server, stdio) for the family lists (task 219). It signs in as a normal "Claude" family member over the Firebase REST APIs, so the database rules limit it to that family; no admin key, nothing deployed. Tools: list_lists, get_list, create_list, add_items, add_shopping_text, delete_list (only lists it made). Root jest/eslint now skip `mcp/` (own package and tests).
+- `mcp/`: a Claude connector (MCP server, stdio) for the family lists (task 219). It signs in as a normal "Claude" family member over the Firebase REST APIs, so the database rules limit it to that family; no admin key, nothing deployed. Tools: list_lists, get_list, create_list, add_items, add_shopping_text, delete_list (only lists it made). Root jest/eslint/knip now skip `mcp/` (own package and tests). The duplicate skip in add_items compares name + pack size, so Milk 500ml and Milk 1L are both added while a retry adds nothing.
 
 ### Docs
 - README + `.env.example`: a local release build needs the RevenueCat `goog_` key (a `test_` key closes the app on start, task 158); `.env.example` now lists every key CI writes (SUPABASE_URL, SUPABASE_ANON_KEY, REVENUECAT_ANDROID_API_KEY were missing). 1.54.38 entry corrected: that release was CI-built, not built locally.
