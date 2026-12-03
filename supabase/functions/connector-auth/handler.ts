@@ -294,10 +294,23 @@ export function createAuthHandler(deps: AuthDeps): (req: Request) => Promise<Res
     throw new OAuthError(400, 'invalid_client', 'client metadata could not be read')
   }
 
-  async function revokeGrant(uid: string, gid: string): Promise<void> {
+  /**
+   * The user's activity log (CONTRACT Interface B): what the AS did to a connection. Never fails the request,
+   * and holds no token, code, IP or item contents.
+   */
+  async function audit(uid: string, gid: string, clientName: unknown, event: string, result: string): Promise<void> {
+    try {
+      await db().push(`connector/audit/${uid}`, { at: now(), gid, client_name: String(clientName ?? '').slice(0, 60), tool: event, result })
+    } catch { /* the log must not turn a done revoke into a reported failure */ }
+  }
+
+  /** Deletes the grant and its refresh record. With `event`, the user's activity log says why. */
+  async function revokeGrant(uid: string, gid: string, event?: string): Promise<void> {
     if (!isSafeUid(uid) || !isSafeKey(gid)) return
+    const g = event ? await db().get<GrantRec>(`connector/grants/${uid}/${gid}`) : null
     await db().remove(`connector/grants/${uid}/${gid}`)
     await db().remove(`connector/refresh/${gid}`)
+    if (event) await audit(uid, gid, g?.client_name, event, 'revoked')
   }
 
   async function sweep(): Promise<void> {
@@ -388,6 +401,7 @@ export function createAuthHandler(deps: AuthDeps): (req: Request) => Promise<Res
       target.searchParams.set('error', 'access_denied')
     } else {
       const gid = await newGrant(user.uid, p, listScopes(ticked))
+      await audit(user.uid, gid, p.client_name, 'connect', 'ok')
       const code = randomB64(32)
       const rec: CodeRec = {
         uid: user.uid, gid, client_id: p.client_id, redirect_uri: p.redirect_uri, code_challenge: p.code_challenge,
@@ -407,7 +421,7 @@ export function createAuthHandler(deps: AuthDeps): (req: Request) => Promise<Res
     if (existing && typeof existing === 'object') {
       const byAge = Object.entries(existing)
         .sort((a, b) => (Number(a[1]?.created_at) || 0) - (Number(b[1]?.created_at) || 0))
-      for (const [old] of byAge.slice(0, Math.max(0, byAge.length - (MAX_GRANTS - 1)))) await revokeGrant(uid, old)
+      for (const [old] of byAge.slice(0, Math.max(0, byAge.length - (MAX_GRANTS - 1)))) await revokeGrant(uid, old, 'replaced')
     }
     const gid = randomB64(16)
     await db().put(`connector/grants/${uid}/${gid}`, {
@@ -454,7 +468,7 @@ export function createAuthHandler(deps: AuthDeps): (req: Request) => Promise<Res
     if (r.kind === 'missing') throw bad('unknown code')
     const rec = r.rec
     // A second use, an expired code or any broken binding kills the grant the code made (AS-T5c): it never got a token.
-    if (r.kind !== 'ok') { await revokeGrant(rec.uid, rec.gid); throw bad(r.kind === 'replay' ? 'code already used' : 'code expired') }
+    if (r.kind !== 'ok') { await revokeGrant(rec.uid, rec.gid, r.kind === 'replay' ? 'code_reuse' : undefined); throw bad(r.kind === 'replay' ? 'code already used' : 'code expired') }
     const okVerifier = typeof verifier === 'string' && /^[A-Za-z0-9\-._~]{43,128}$/.test(verifier) &&
       safeEqual(await sha256b64url(verifier), rec.code_challenge)
     if (!okVerifier || f.client_id !== rec.client_id || f.redirect_uri !== rec.redirect_uri ||
@@ -528,7 +542,7 @@ export function createAuthHandler(deps: AuthDeps): (req: Request) => Promise<Res
     })
     if (r.kind === 'bad' || r.kind === 'missing') throw bad('unknown refresh token')
     if (r.kind === 'expired' || r.kind === 'theft') {
-      await revokeGrant(r.rec.uid, gid)
+      await revokeGrant(r.rec.uid, gid, r.kind === 'theft' ? 'token_reuse' : 'expired')
       throw bad(r.kind === 'theft' ? 'refresh token already used' : 'refresh token expired; connect again')
     }
     const scopes = await grantScopes(r.rec.uid, gid, r.rec.client_id)
@@ -550,7 +564,7 @@ export function createAuthHandler(deps: AuthDeps): (req: Request) => Promise<Res
         for (const p of await peppers()) {
           const h = await hmac(p.key, 'hash', token)
           if ((p.id === rec.pepper_id && safeEqual(h, rec.hash)) || (p.id === rec.prev_pepper_id && safeEqual(h, rec.prev_hash))) {
-            await revokeGrant(rec.uid, gid)
+            await revokeGrant(rec.uid, gid, 'revoke')
             break
           }
         }
@@ -560,7 +574,7 @@ export function createAuthHandler(deps: AuthDeps): (req: Request) => Promise<Res
         const c = await verifyAccessToken(token, now())
         if (f.client_id === undefined || f.client_id === c.client_id) {
           const g = await db().get<GrantRec>(`connector/grants/${c.sub}/${c.gid}`)
-          if (g && g.client_id === c.client_id) await revokeGrant(c.sub, c.gid)
+          if (g && g.client_id === c.client_id) await revokeGrant(c.sub, c.gid, 'revoke')
         }
       } catch (e) {
         if (e instanceof TokenError && e.code === 'server_error') throw e
@@ -578,14 +592,21 @@ export function createAuthHandler(deps: AuthDeps): (req: Request) => Promise<Res
       throw new OAuthError(400, 'invalid_scope', 'bad scopes')
     }
     const want = SCOPES.filter(x => (body.scopes as string[]).includes(x))
-    type R = { ok: true } | { ok: false; status: number; error: string }
+    type R = { ok: true; name: unknown } | { ok: false; status: number; error: string }
+    // Unticking everything is a Disconnect: the grant and its refresh record go, nothing lingers for 30 days.
     const r = await conditionalUpdate<GrantRec, R>(db(), `connector/grants/${user.uid}/${gid}`, cur => {
       if (!cur || typeof cur !== 'object') return { result: { ok: false, status: 404, error: 'not_found' } }
       const m = cur.scopes && typeof cur.scopes === 'object' ? cur.scopes as Record<string, unknown> : {}
       if (!want.every(x => m[x] === true)) return { result: { ok: false, status: 403, error: 'scope_add_needs_consent' } }
-      return { write: { ...cur, scopes: Object.fromEntries(want.map(x => [x, true])) }, result: { ok: true } }
+      return { write: want.length ? { ...cur, scopes: Object.fromEntries(want.map(x => [x, true])) } : null, result: { ok: true, name: cur.client_name } }
     })
     if (!r.ok) throw new OAuthError(r.status, r.error, r.status === 403 ? 'a permission can only be added by connecting again from Claude' : 'no such connection')
+    if (!want.length) {
+      await db().remove(`connector/refresh/${gid}`)
+      await audit(user.uid, gid, r.name, 'disconnect', 'ok')
+    } else {
+      await audit(user.uid, gid, r.name, 'permissions', 'ok')
+    }
     return json(200, { scopes: want })
   }
 
