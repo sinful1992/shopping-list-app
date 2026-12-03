@@ -2,11 +2,12 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { spawnSync } from 'child_process';
+import { pathToFileURL } from 'url';
 
 const root = join(__dirname, '../../../../..');
 /** Runs the script's renderTemplate in a child node (this jest can't import ESM). */
 function renderTemplate(text: string, v: { project: string; issuer: string; mcpUrl: string; authUrl: string }): string {
-  const code = `import { renderTemplate } from ${JSON.stringify(join(root, 'scripts/sync-connector.mjs'))};
+  const code = `import { renderTemplate } from ${JSON.stringify(pathToFileURL(join(root, 'scripts/sync-connector.mjs')).href)};
     let d = ''; process.stdin.on('data', c => d += c).on('end', () => {
       const { text, v } = JSON.parse(d);
       try { process.stdout.write(renderTemplate(text, v)); } catch (e) { process.stderr.write(e.message); process.exit(3); }
