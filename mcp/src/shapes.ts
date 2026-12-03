@@ -65,7 +65,7 @@ export function newId(): string {
 // Control characters out, runs of whitespace to one space (the app's sanitizers do the same).
 function cleanText(s: unknown, field: string, max: number): string {
   if (typeof s !== 'string') throw new ShapeError(`${field} must be text`);
-  const t = s.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\ufeff]/g, ' ').replace(/\s+/g, ' ').trim();
+  const t = s.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2028\u2029\u2066-\u2069\ufeff]/g, ' ').replace(/\s+/g, ' ').trim();
   if (!t) throw new ShapeError(`${field} is empty`);
   if ([...t].length > max) throw new ShapeError(`${field} is longer than ${max} characters`);
   return t;
@@ -246,12 +246,15 @@ export function parseShoppingLine(line: string, section?: string | null): ItemIn
   if (!m) return null;
   let rest = m[1];
 
-  let note: string | null = null;
-  const noteM = /\s*\(([^()]*)\)\s*$/.exec(rest);
-  if (noteM && /£\s*\d/.test(rest.slice(0, noteM.index))) {
-    note = noteM[1].trim() || null;
+  // Every "(…)" remark after the £ price is a note: "£0.86  (skip if you have it) (or own brand)".
+  const notes: string[] = [];
+  for (;;) {
+    const noteM = /\s*\(([^()]*)\)\s*$/.exec(rest);
+    if (!noteM || !/£\s*\d/.test(rest.slice(0, noteM.index))) break;
+    if (noteM[1].trim()) notes.unshift(noteM[1].trim());
     rest = rest.slice(0, noteM.index);
   }
+  const note = notes.length ? notes.join('; ') : null;
 
   let lineTotal: number | null = null;
   const priceM = /(?:^|\s+)£\s*(\d+(?:\.\d{1,2})?)\s*$/.exec(rest);
@@ -261,7 +264,10 @@ export function parseShoppingLine(line: string, section?: string | null): ItemIn
   }
 
   let quantity = 1;
-  const qtyM = /^(\d{1,2})\s*[xX×]\s+(.+)$/.exec(rest);
+  // A count with no name ("2 x  £3") is not an item. A count over MAX_QTY is kept, so buildItem refuses it
+  // with a reason instead of the line becoming an item called "100 x Eggs".
+  if (/^\d+\s*[xX×]$/.test(rest)) return null;
+  const qtyM = /^(\d+)\s*[xX×]\s+(.+)$/.exec(rest);
   if (qtyM) {
     quantity = Number(qtyM[1]);
     rest = qtyM[2];

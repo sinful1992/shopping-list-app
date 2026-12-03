@@ -3,70 +3,11 @@ import {
   sectionToCategory, isSectionLine, parseShoppingLine, parseShoppingText, MAX_NAME, MAX_QTY,
 } from '../shapes';
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 // The task 218 list as it was handed over (team repo task218/recipes/shopping-list.txt, 3 Dec 2026).
-const TESCO = `Tesco shop — 7 dinners, 2 adults + 2 kids (prices 3 Dec 2026)
-
-MEAT
-[ ] 2 x Tesco British Chicken Breast Fillets 1kg  £12.50
-[ ] Tesco Beef Mince 20% Fat 500g  £3.50
-[ ] 2 x Tesco British Cumberland Sausages 8 Pack 454g  £3.58
-
-CUPBOARD
-[ ] Tesco Basmati Rice 1kg  £1.79
-[ ] Tesco Macaroni Pasta 500g  £0.69
-[ ] 2 x Tesco Naturally Sweet Sweetcorn 200g tin  £1.00
-[ ] 2 x Tesco Coconut Milk 400ml  £1.50
-[ ] 2 x Tesco Tomato Passata 500g  £1.20
-[ ] 2 x Tesco Cannellini Beans in Water 400g  £0.90
-
-FRUIT & VEG
-[ ] Tesco Maris Piper Potatoes 2kg  £1.85
-[ ] Tesco Carrots 1kg  £0.75
-[ ] Tesco Garlic 4 Pack  £0.87
-[ ] Tesco Little Gem Lettuce Twin Pack  £0.77
-[ ] 2 x Tesco Red Peppers Each  £1.60
-[ ] Tesco Radish Pack 240g  £0.56
-[ ] 2 x Tesco Leeks Loose  £1.38
-[ ] Tesco Fresh Cut Chives 20g  £0.50
-[ ] 2 x Tesco Sliced Mushrooms 250g  £2.70
-[ ] Tesco Broccoli 375g  £0.90
-[ ] Tesco Baby Corn 130g  £1.25
-[ ] Tesco Baby Spinach 250g  £1.30
-[ ] 3 x Tesco Limes Each  £0.69
-
-FROZEN
-[ ] Tesco Very Fine Whole Green Beans 900g (frozen)  £1.07
-
-BAKERY
-[ ] Tesco Bake at Home Ciabatta Rolls 4 Pack  £1.30
-
-FRIDGE
-[ ] Tesco Mature Cheddar 400g  £3.20
-[ ] Tesco 50% Less Fat Creme Fraiche 300ml  £0.75
-[ ] Tesco British Semi Skimmed Milk 1 Pint  £0.85  (skip if you have it)
-
-SAUCES, SPICES & BASICS (last for weeks)
-[ ] Tesco Fajita Seasoning 30g  £1.00
-[ ] Tesco Cider Vinegar 350ml  £1.65
-[ ] Lee Kum Kee Hoisin Sauce 210g  £2.25
-[ ] Tesco Teriyaki Sauce 150ml  £1.35
-[ ] Tesco Chilli Paste 90g  £1.95
-[ ] Thai Dragon Green Curry Paste 400g  £2.10
-[ ] Tesco Ginger Paste 90g  £1.95
-[ ] Tesco Tomato Puree 200g  £0.59
-[ ] Tesco Dark Soy Sauce 150ml  £0.55
-[ ] Tesco Chicken Stock Cubes 10 Pack  £1.00
-[ ] Tesco Beef Gravy Granules 200g  £0.57
-[ ] Tesco Dried Rosemary 27g  £1.00
-[ ] Tesco Mayonnaise 450ml  £0.86  (skip if you have it)
-[ ] Tesco Pure Vegetable Oil 1L  £1.75  (skip if you have it)
-[ ] Granulated Sugar 1kg  £1.09  (skip if you have it)
-[ ] Tesco British Salted Block Butter 250g  £1.95  (skip if you have it)
-[ ] Saxa Table Salt Mini Pot 70g  £1.15  (skip if you have it)
-[ ] Tesco Ground Black Pepper 25g  £1.20  (skip if you have it)
-
-Total £72.91 with Clubcard (£74.41 without); about £65.62 with 10% colleague discount.
-`;
+const TESCO = readFileSync(join(__dirname, 'fixtures', 'tesco-218.txt'), 'utf8');
 
 const UID = 'bot-uid';
 const GROUP = '-NgroupKey123';
@@ -302,9 +243,6 @@ describe('small branches', () => {
 
 // Round trip through the app's own Firebase → domain mappers: what the phone builds from what we write.
 import { mapFirebaseItem, mapFirebaseList } from '../../../src/services/storage/firebaseMappers';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-
 // CategoryService pulls in React Native, so read its category table as text: { id: 'Fruit', …, legacy: true }.
 const APP_CATEGORIES = [...readFileSync(join(__dirname, '../../../src/services/CategoryService.ts'), 'utf8')
   .matchAll(/\{ id: '([^']+)'[^}]*\}/g)]
@@ -340,5 +278,27 @@ describe('round trip through the app mappers', () => {
 
   it('our categories are exactly the app categories that are not legacy', () => {
     expect([...CATEGORIES].sort()).toEqual([...APP_CATEGORIES].sort());
+  });
+});
+
+describe('linus review #16389 break cases', () => {
+  it('bidi controls are stripped (no right-to-left spoofing on the phone)', () => {
+    const rlo = String.fromCharCode(0x202e), lri = String.fromCharCode(0x2066), pdi = String.fromCharCode(0x2069);
+    expect(buildItem({ name: `${rlo}evil` }, 'L1', UID, 1, NOW).name).toBe('evil');
+    expect(buildList(`a${lri}b${pdi}c`, UID, GROUP, NOW).name).toBe('a b c');
+  });
+  it('"2 x  £3" has no name, so it is not an item', () => {
+    expect(parseShoppingLine('[ ] 2 x  £3')).toBeNull();
+    expect(parseShoppingLine('[ ] 2x')).toBeNull();
+  });
+  it('several remarks after the price are all notes, and the price is kept', () => {
+    expect(parseShoppingLine('[ ] Pizza 1.5kg £3 (skip if you have it) (x)')).toMatchObject({
+      name: 'Pizza', unit: '1.5kg', price: 3, note: 'skip if you have it; x',
+    });
+  });
+  it('"100 x Eggs" keeps the count, so buildItem refuses it with a reason', () => {
+    const it = parseShoppingLine('[ ] 100 x Eggs £10')!;
+    expect(it).toMatchObject({ name: 'Eggs', quantity: 100 });
+    expect(() => buildItem(it, 'L1', UID, 1, NOW)).toThrow('1 to 99');
   });
 });
