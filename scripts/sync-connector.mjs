@@ -8,8 +8,8 @@
 //
 //   node scripts/sync-connector.mjs          write the copies
 //   node scripts/sync-connector.mjs --check  exit 1 if any copy differs or is missing (also extra stale files)
-//   node scripts/sync-connector.mjs --render-hosting <project> <issuer> <mcp-url>
-//        fill the __PROJECT__/__ISSUER__/__MCP_URL__ placeholders in hosting/.well-known/* and firebase.json
+//   node scripts/sync-connector.mjs --render-hosting <project> <issuer> <mcp-url> <auth-url>
+//        fill the __PROJECT__/__ISSUER__/__MCP_URL__/__AUTH_URL__ placeholders in hosting/.well-known/* and firebase.json
 //        in place (CI checkouts only, before a Hosting deploy); exit 1 if any placeholder is left
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -74,31 +74,31 @@ export function staleFiles(want) {
 
 export const HOSTING_TEMPLATES = ['hosting/.well-known/oauth-protected-resource', 'hosting/.well-known/oauth-authorization-server', 'firebase.json'];
 
-/** Pure: the template text with the three placeholders filled. Throws on a bad value or a leftover placeholder. */
-export function renderTemplate(text, { project, issuer, mcpUrl }) {
+/** Pure: the template text with the four placeholders filled. Throws on a bad value or a leftover placeholder. */
+export function renderTemplate(text, { project, issuer, mcpUrl, authUrl }) {
   if (!/^[a-z0-9-]{4,40}$/.test(project)) throw new Error('bad project id');
-  for (const [n, u] of [['issuer', issuer], ['mcp-url', mcpUrl]]) {
+  for (const [n, u] of [['issuer', issuer], ['mcp-url', mcpUrl], ['auth-url', authUrl]]) {
     let p;
     try { p = new URL(u); } catch { throw new Error(`bad ${n}`); }
     if (p.protocol !== 'https:' || p.search || p.hash || u.endsWith('/') || /["\\\s]/.test(u)) throw new Error(`bad ${n}`);
   }
-  const out = text.split('__PROJECT__').join(project).split('__ISSUER__').join(issuer).split('__MCP_URL__').join(mcpUrl);
+  const out = text.split('__PROJECT__').join(project).split('__ISSUER__').join(issuer).split('__MCP_URL__').join(mcpUrl).split('__AUTH_URL__').join(authUrl);
   if (/__[A-Z_]+__/.test(out)) throw new Error('placeholder left');
   return out;
 }
 
 function renderHosting(args) {
-  const [project, issuer, mcpUrl] = args;
+  const [project, issuer, mcpUrl, authUrl] = args;
   for (const rel of HOSTING_TEMPLATES) {
     const p = join(root, rel);
     if (!existsSync(p)) { console.error(`missing ${rel}`); process.exit(1); }
-    writeFileSync(p, renderTemplate(readFileSync(p, 'utf8'), { project, issuer, mcpUrl }));
+    writeFileSync(p, renderTemplate(readFileSync(p, 'utf8'), { project, issuer, mcpUrl, authUrl }));
   }
 }
 
 function main() {
   const ri = process.argv.indexOf('--render-hosting');
-  if (ri > 0) return renderHosting(process.argv.slice(ri + 1, ri + 4));
+  if (ri > 0) return renderHosting(process.argv.slice(ri + 1, ri + 5));
   const check = process.argv.includes('--check');
   const want = expectedFiles();
   const bad = [];

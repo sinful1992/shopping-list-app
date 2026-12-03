@@ -5,7 +5,7 @@ import { spawnSync } from 'child_process';
 
 const root = join(__dirname, '../../../../..');
 /** Runs the script's renderTemplate in a child node (this jest can't import ESM). */
-function renderTemplate(text: string, v: { project: string; issuer: string; mcpUrl: string }): string {
+function renderTemplate(text: string, v: { project: string; issuer: string; mcpUrl: string; authUrl: string }): string {
   const code = `import { renderTemplate } from ${JSON.stringify(join(root, 'scripts/sync-connector.mjs'))};
     let d = ''; process.stdin.on('data', c => d += c).on('end', () => {
       const { text, v } = JSON.parse(d);
@@ -15,10 +15,9 @@ function renderTemplate(text: string, v: { project: string; issuer: string; mcpU
   if (r.status !== 0) throw new Error(r.stderr || `exit ${r.status}`);
   return r.stdout;
 }
-const loadScript = async () => ({ renderTemplate });
 const fb = JSON.parse(readFileSync(join(root, 'firebase.json'), 'utf8'));
 const hdr = (source: string) => Object.fromEntries((fb.hosting.headers.find((h: any) => h.source === source)?.headers ?? []).map((h: any) => [h.key, h.value]));
-const V = { project: 'shop-123', issuer: 'https://shop-123.web.app', mcpUrl: 'https://cwpzfsfjrlxekghfyqub.supabase.co/functions/v1/connector-mcp' };
+const V = { project: 'shop-123', issuer: 'https://shop-123.web.app', mcpUrl: 'https://cwpzfsfjrlxekghfyqub.supabase.co/functions/v1/connector-mcp', authUrl: 'https://cwpzfsfjrlxekghfyqub.supabase.co/functions/v1/connector-auth' };
 
 describe('firebase.json hosting', () => {
   it('serves hosting/ and does not ignore dotfiles (.well-known must deploy)', () => {
@@ -43,7 +42,6 @@ describe('firebase.json hosting', () => {
 
 describe('protected resource metadata (RFC 9728)', () => {
   it('rendered: resource = the MCP URL exactly, one AS = the issuer, header bearer only, no trailing slash', async () => {
-    const { renderTemplate } = await loadScript();
     const prm = JSON.parse(renderTemplate(readFileSync(join(root, 'hosting/.well-known/oauth-protected-resource'), 'utf8'), V));
     expect(prm).toEqual({
       resource: V.mcpUrl, authorization_servers: [V.issuer],
@@ -62,18 +60,16 @@ describe('renderTemplate', () => {
     ['issuer with a query', { ...V, issuer: 'https://shop.web.app?x=1' }],
     ['mcp url with a quote', { ...V, mcpUrl: 'https://x.supabase.co/a"b' }],
     ['not a URL', { ...V, mcpUrl: 'nope' }],
+    ['auth url missing', { ...V, authUrl: undefined as any }],
   ])('refuses %s', async (_n, v) => {
-    const { renderTemplate } = await loadScript();
-    expect(() => renderTemplate('__PROJECT__ __ISSUER__ __MCP_URL__', v)).toThrow();
+    expect(() => renderTemplate('__PROJECT__ __ISSUER__ __MCP_URL__ __AUTH_URL__', v)).toThrow();
   });
 
   it('refuses a template with an unknown placeholder left', async () => {
-    const { renderTemplate } = await loadScript();
     expect(() => renderTemplate('__ISSUER__ __TOKEN_URL__', V)).toThrow(/placeholder/);
   });
 
   it('fills firebase.json into valid JSON with the project in the CSP', async () => {
-    const { renderTemplate } = await loadScript();
     const out = JSON.parse(renderTemplate(readFileSync(join(root, 'firebase.json'), 'utf8'), V));
     expect(JSON.stringify(out)).toContain('https://shop-123.firebaseapp.com');
   });
