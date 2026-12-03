@@ -1,6 +1,6 @@
 # Claude connector for every user: design (task 220)
 
-Status: **draft for review** (linus wrote it; ada reviews; USER approves before any code).
+Status: **draft v2 for review** (linus wrote it; ada reviewed v1 #16488; USER approves before any code). v2: Supabase hosting (USER #16485) and ada's 7 review points.
 Threats and their tests: [THREAT-MODEL.md](THREAT-MODEL.md).
 
 ## 1. Goal
@@ -15,37 +15,46 @@ a public listing in Anthropic's directory.
 
 ## 2. Pieces
 
+USER chose to stay on the free Firebase plan (#16485), so the dynamic parts run as **Supabase Edge Functions**
+(Deno; CI already deploys them) and the static parts sit on **Firebase Hosting** (free on Spark).
+
 ```
-claude.ai / Claude Code ──HTTPS──▶ Firebase Hosting  https://<project>.web.app
-                                     ├─ /mcp                     → function connectorMcp   (resource server, linus)
-                                     ├─ /.well-known/oauth-protected-resource[/mcp] → connectorMcp
-                                     ├─ /.well-known/oauth-authorization-server     → connectorAuth
-                                     ├─ /oauth/authorize, /oauth/token, /oauth/revoke → connectorAuth (AS, ada)
-                                     └─ /connect/  static consent page (Firebase Auth JS) (ada)
-                                                        │
-                       both functions ──RTDB REST as the user──▶ familyGroups/… (rules run as that user)
-                                      ──RTDB REST as svc──────▶ connector/…    (rules: server-only paths)
+claude.ai / Claude Code
+  │ 1. MCP call ───────────▶ https://<ref>.supabase.co/functions/v1/connector-mcp      (resource server, linus)
+  │                              401 → resource_metadata = https://<project>.web.app/.well-known/oauth-protected-resource
+  │ 2. discovery ──────────▶ https://<project>.web.app/.well-known/oauth-protected-resource   (static JSON, Hosting)
+  │                          https://<project>.web.app/.well-known/oauth-authorization-server (static JSON, Hosting)
+  │ 3. authorize/token ────▶ https://<ref>.supabase.co/functions/v1/connector-auth/{authorize,decision,token,revoke} (AS, ada)
+  │ 4. user's browser ─────▶ https://<project>.web.app/connect/?rid=…   (consent page, Firebase Auth JS, Hosting, ada)
+  ▼
+both functions ──RTDB REST, auth_variable_override = the user──▶ familyGroups/…  (rules run as that user)
+               ──RTDB REST, auth_variable_override = svc──────▶ connector/…     (server-only paths)
 ```
 
-- **Hosting choice (USER #16481):** A = Firebase Cloud Functions v2 (needs Blaze), recommended. B = Supabase Edge
-  Functions. The design is the same for both. The only host-specific code is one function,
-  `getGoogleAccessToken()`, which returns an OAuth access token for the database scope. On A it comes from the
-  metadata server (the function's own identity, no key file). On B it is signed from the service-account key
-  stored as a Supabase secret. With B the consent page still sits on Firebase Hosting (free plan). Everything
-  below assumes A.
-- **One host, one origin.** Firebase Hosting rewrites give the MCP URL, both metadata documents and the consent
-  page the same origin (`<project>.web.app`). Firebase Auth already trusts that domain by default, and the
-  `resource` value is a clean `https://<project>.web.app/mcp`. Hosting caps a request at 60 s, so the MCP server is
-  **stateless**: Streamable HTTP with JSON responses only, no SSE, no in-memory sessions. Every counter and record
-  lives in the database.
-- **Separate functions codebase.** The two functions live in their own Firebase functions codebase (`connector/`,
-  `firebase.json` → `functions: [{source: "functions", codebase: "default"}, {source: "connector", codebase:
-  "connector"}]`). Every deploy is `--only functions:connector` (or `functions:connector:<fn>`), so the never-deployed
-  `setFamilyGroupClaim` in `functions/` is never switched on by accident.
+- **Why the split origin.** Firebase Hosting can't proxy to Supabase (its rewrites only reach Cloud Functions or
+  Cloud Run). The Supabase default domain doesn't serve `text/html` as a page. And an issuer with a path
+  (`…/functions/v1/connector-auth`) makes RFC 8414 discovery awkward. So the **issuer is
+  `https://<project>.web.app`**, and both metadata documents are static files there. RFC 8414 lets the
+  authorize/token endpoints sit on another host. Firebase Auth already trusts `<project>.web.app` for the consent
+  page's sign-in.
+- **MCP URL** (what the user pastes into Claude, and the token `aud` / PRM `resource`):
+  `https://<ref>.supabase.co/functions/v1/connector-mcp`.
+- **Stateless.** Edge Functions keep nothing between requests, so the MCP server is stateless Streamable HTTP with
+  JSON responses (no SSE, no sessions). Every counter and record lives in the database. Deployed with
+  `--no-verify-jwt`, because the functions verify our own tokens; Supabase's anon-key check would block Claude.
+- **Database identity: a new, narrow key.** Supabase already holds `FIREBASE_SERVICE_ACCOUNT` (a full-power
+  Firebase Admin key that the notification functions use). The connector does **not** reuse it. It gets its own
+  secret, `CONNECTOR_DB_SERVICE_ACCOUNT`: a dedicated Google service account whose only role is **Firebase Realtime
+  Database Admin** (`roles/firebasedatabase.admin`). A leak then can't touch Auth accounts, Storage photos or
+  Cloud settings. Creating it is a USER console step (IAM → service accounts → key), and the key goes to Supabase
+  through a GitHub secret, never through the room. The only host-specific code is `dbAccessToken()` (it already
+  exists in `supabase/functions/*/firebaseAuth.ts`, ada's task 146), which signs a JWT with that key for the
+  `firebase.database` + `userinfo.email` scopes and caches the Google access token for under an hour.
 - **Reuse from 219.** `mcp/src/shapes.ts` (payloads exactly as the app writes them, the shopping-text parser,
-  store-name strip), the service layer and its tests move into a shared module that both the stdio server (kept
-  for local use until the bot is retired) and the hosted server import. Only the transport (`FirebaseClient`)
-  changes: today it signs in with a password; hosted, it uses `auth_variable_override`.
+  store-name strip) and the service logic are ported to Deno, keeping their tests. The Supabase bundler doesn't
+  resolve `../_shared` imports, so, like `firebaseAuth.ts` today, the shared files are **copied** into each
+  function folder by a script, and a CI test fails if the copies drift from `mcp/src`. The stdio server in `mcp/`
+  stays for local use until the bot is retired. MCP itself uses `npm:@modelcontextprotocol/sdk` (pinned).
 
 ## 3. Acting as the user (the core security property)
 
@@ -53,7 +62,7 @@ Every family-data read or write goes to the RTDB REST API as:
 
 ```
 https://<db>/familyGroups/<g>/lists/<id>.json
-  ?access_token=<Google access token of the function identity>
+  ?access_token=<Google access token from the connector's narrow service-account key>
   &auth_variable_override={"uid":"<sub from our verified access token>"}
 ```
 
@@ -67,11 +76,13 @@ https://<db>/familyGroups/<g>/lists/<id>.json
 - The family id is never a tool input. Every call reads `users/<uid>/familyGroupId` as the user. If the user left
   or was removed from the family, the rules refuse, and the tool says "you are not in a family".
 - **Server-only records** (`connector/…`) use a second override, `{"uid":"svc:connector"}`. Rules give that uid
-  `connector/` and nothing else. Firebase Auth never issues a uid like that to a person (only the Admin SDK could
+  `connector/` and nothing else, in both directions: the code passes svc only for paths under `connector/` (a test
+  wraps the client and fails on any other path), **and** the existing "any signed-in user may create" rules
+  (`familyGroups/<new>` rules:47, `users/<self>`) get an `auth.uid !== 'svc:connector'` guard, tested in the emulator. Firebase Auth never issues a uid like that to a person (only the Admin SDK could
   create one, and we don't). So the server never uses an unrestricted admin connection anywhere.
-- **What this does not stop:** whoever controls the function's identity can choose any uid. The mitigations are
-  no exported key (option A), a dedicated runtime service account that holds only `roles/firebasedatabase.admin`
-  and secret access for the two secrets, and a small code surface. THREAT-MODEL.md T10 states this plainly.
+- **What this does not stop:** whoever holds that key or controls the functions can choose any uid. The mitigations are
+  a **dedicated** service-account key that holds only `roles/firebasedatabase.admin` (not the full-power key
+  Supabase already has), secrets only in Supabase's secret store, and a small code surface. THREAT-MODEL.md T10 states this plainly.
 
 ## 4. OAuth (MCP authorization spec 2025-11-25, Claude connector docs)
 
@@ -79,9 +90,9 @@ Facts from claude.com/docs/connectors/building/authentication.md (read 3 Dec 202
 
 | Requirement | Our value |
 |---|---|
-| Unauthenticated MCP call | `401` + `WWW-Authenticate: Bearer resource_metadata="https://<project>.web.app/.well-known/oauth-protected-resource/mcp", scope="lists:read lists:write"`. Claude ignores the header on a 200. |
-| Protected Resource Metadata (RFC 9728) | `resource` = `https://<project>.web.app/mcp` exactly; `authorization_servers` = `["https://<project>.web.app"]` (only the first entry is used); `scopes_supported`; `bearer_methods_supported: ["header"]`. |
-| AS metadata (RFC 8414) | `issuer`, `authorization_endpoint`, `token_endpoint`, `revocation_endpoint`, `response_types_supported: ["code"]`, `grant_types_supported: ["authorization_code","refresh_token"]`, `code_challenge_methods_supported: ["S256"]`, `token_endpoint_auth_methods_supported: ["none"]`, `client_id_metadata_document_supported: true`, `scopes_supported` incl. `offline_access`. **No `registration_endpoint`** (no DCR). |
+| Unauthenticated MCP call | `401` + `WWW-Authenticate: Bearer resource_metadata="https://<project>.web.app/.well-known/oauth-protected-resource", scope="lists:read lists:write"`. Claude ignores the header on a 200. |
+| Protected Resource Metadata (RFC 9728) | Static file on Hosting. `resource` = `https://<ref>.supabase.co/functions/v1/connector-mcp` exactly; `authorization_servers` = `["https://<project>.web.app"]` (only the first entry is used); `scopes_supported`; `bearer_methods_supported: ["header"]`. Served `application/json` with `Access-Control-Allow-Origin: *` (public metadata). |
+| AS metadata (RFC 8414) | Static file at `https://<project>.web.app/.well-known/oauth-authorization-server`. `issuer` = `https://<project>.web.app`, `authorization_endpoint` = `https://<project>.web.app/connect/` (§4.1), token/revocation endpoints under `https://<ref>.supabase.co/functions/v1/connector-auth/…`, `authorization_endpoint`, `token_endpoint`, `revocation_endpoint`, `response_types_supported: ["code"]`, `grant_types_supported: ["authorization_code","refresh_token"]`, `code_challenge_methods_supported: ["S256"]`, `token_endpoint_auth_methods_supported: ["none"]`, `client_id_metadata_document_supported: true`, `scopes_supported` incl. `offline_access`. **No `registration_endpoint`** (no DCR). |
 | Client identity | **CIMD only, allow-list.** `https://claude.ai/oauth/claude-code-client-metadata` (Claude Code, loopback `http://localhost/callback` and `http://127.0.0.1/callback`, port ignored) and claude.ai's own CIMD URL, which the docs don't name. We read it from the first real request on **staging** and pin it then. An unknown client_id gets an error page and **no redirect**. If claude.ai turns out to need DCR, adding it is a contract change, with DCR limited to the exact redirect allow-list. |
 | Redirect URIs | Only those in the pinned CIMD document **and** in our allow-list: `https://claude.ai/api/mcp/auth_callback` and the loopback pair (any port). Exact string match otherwise. |
 | PKCE | S256 required; `plain` and a missing challenge are refused. |
@@ -90,56 +101,81 @@ Facts from claude.com/docs/connectors/building/authentication.md (read 3 Dec 202
 
 ### 4.1 Authorization flow
 
-1. Claude → `GET /oauth/authorize?response_type=code&client_id=…&redirect_uri=…&code_challenge=…&code_challenge_method=S256&state=…&scope=…&resource=…`.
-2. The AS checks client_id is allow-listed, fetches (cached, 1 h) and validates its CIMD document (`client_id`
-   equals the URL; redirect_uri listed in it and in our allow-list), and checks PKCE, scope and resource. Any failure
-   before the redirect is proven safe → an error page, never a redirect. It stores a **pending request**
-   `connector/pending/<rid>` (10 min TTL: client, redirect, challenge, scopes, resource, state) and serves
-   `/connect/?rid=<rid>` (rid = 128-bit random).
-3. The consent page signs the user in with Firebase Auth JS (the app's own providers). It shows the signed-in
-   email with "Not you? Sign out", the family name, the **redirect hostname** (claude.ai, or a loopback warning for
-   Claude Code: "only continue if you started this from Claude Code on this computer"), and one tick box per scope
-   with a plain sentence of what it allows. `lists:read` is ticked by default; `lists:write` is ticked if requested;
-   `lists:delete` is **never pre-ticked**.
-4. On "Allow" the page POSTs `{rid, ticked scopes}` to `/oauth/authorize/decision` with the Firebase **ID token in
-   the Authorization header**. This is the CSRF defence: Hosting forwards only a cookie named `__session`, so we use
-   no cookies at all, and a cross-site attacker can't read the page's ID token. The AS verifies the ID token
-   (signature, project, `auth_time` within 10 min, else the page re-authenticates), consumes the pending request
-   (single use), creates or updates the **grant** for (uid, client_id), and mints an **authorization code** (60 s,
-   single use, bound to rid's client, redirect, challenge, scopes, resource and uid). The page then navigates to
-   `redirect_uri?code=…&state=…` (`iss` included, RFC 9207). "Deny" → `error=access_denied`.
-5. Claude → `POST /oauth/token` with `grant_type=authorization_code`, code, `code_verifier`, redirect_uri, client_id.
-   The AS checks all bindings, consumes the code (a second use revokes the grant it minted), and returns an access
-   token (10 min) plus a refresh token (when `offline_access` was requested).
+The `authorization_endpoint` is the **consent page itself**: `https://<project>.web.app/connect/`. That way the
+pending request is bound to the browser that started it, without cookies. The binding has to work on two origins,
+and a cookie set by supabase.co would be a third-party cookie on the page's POST, which browsers block. This closes
+the forwarded-consent-link attack (ada #16488, T8b): there is never a URL that resumes someone else's pending
+request.
+
+1. Claude sends the user's browser to `https://<project>.web.app/connect/?response_type=code&client_id=…&redirect_uri=…&code_challenge=…&code_challenge_method=S256&state=…&scope=…&resource=…`.
+2. The page creates a 256-bit random **browser nonce**, keeps it in `sessionStorage` (this tab, this origin only),
+   and POSTs all query parameters plus `SHA-256(nonce)` to `AS/start`. The AS checks that client_id is
+   allow-listed, fetches (cached 1 h, allow-listed URLs only) and validates its CIMD document (`client_id` equals the
+   URL; redirect_uri listed in it and in our allow-list), and checks PKCE, scope and resource. It stores a
+   **pending request** `connector/pending/<rid>` (10 min TTL: client, redirect, challenge, scopes, resource, state,
+   nonce hash) and returns `{rid, client_name, redirect_host, scopes}`. If it refuses, the page shows the error and
+   **never redirects** (the page only ever navigates to a redirect_uri the AS returned after validating it). `rid`
+   stays in page memory and is never put in a URL.
+3. The page signs the user in with Firebase Auth JS (the app's own providers: email/password and Google). It shows
+   the signed-in email with "Not you? Sign out", the family name, the **redirect hostname** (claude.ai, or for
+   Claude Code a loopback warning: "only continue if you started this from Claude Code on this computer"), and one
+   tick box per scope with a plain sentence of what it allows. `lists:read` is ticked by default; `lists:write` is
+   ticked if requested; `lists:delete` is **never pre-ticked**.
+4. On "Allow" the page POSTs `{rid, nonce, ticked scopes}` to `AS/decision` with the Firebase **ID token in the
+   Authorization header**. The AS checks: `SHA-256(nonce)` matches the pending request (browser binding), the ID
+   token is valid (signature, project, `auth_time` within 10 min, otherwise the page re-authenticates), and the
+   ticked scopes are a subset of those requested. It then consumes the pending request (single use), creates a
+   **new grant** (§4.3), and mints an **authorization code** (60 s, single use, bound to client, redirect,
+   challenge, scopes, resource, uid, gid). It returns `redirect_uri?code=…&state=…&iss=…` (RFC 9207) for the page
+   to navigate to. "Deny" returns `error=access_denied`.
+   CSRF: there are no cookies at all, a cross-site attacker can neither read the ID token nor the nonce, and
+   `/start` + `/decision` are the only cross-origin calls. Their CORS allows exactly `https://<project>.web.app`
+   (and the `firebaseapp.com` twin), method POST, headers Authorization + Content-Type.
+   Forwarding the *authorize URL* (with the attacker's PKCE challenge and state) to a victim fails safely: the
+   victim's own browser makes its own nonce, and the code lands on the victim's claude.ai callback (or their
+   loopback), where the state doesn't match any session of theirs and the attacker never sees it.
+5. Claude → `POST AS/token` with `grant_type=authorization_code`, code, `code_verifier`, redirect_uri, client_id.
+   The AS checks every binding, consumes the code (a second use revokes the grant it minted), and returns an
+   access token (10 min) plus a refresh token (when `offline_access` was requested).
+
+`AS` = `https://<ref>.supabase.co/functions/v1/connector-auth`.
 
 ### 4.2 Tokens
 
-- **Access token:** a JWT signed ES256 with a key from Secret Manager (`CONNECTOR_SIGNING_JWK`, `kid` in the header;
-  rotation = add a new key, sign with it, keep the old public key for 15 min). Claims: `iss`, `aud` = MCP URL,
-  `sub` = Firebase uid, `client_id`, `gid` = grant id, `scope`, `iat`, `exp` (iat + 600), `jti`. The resource server
-  verifies the signature, `iss`, `aud`, `exp` (30 s skew), **and then reads the grant** (§4.3). A token whose grant is
-  gone or whose scope is wider than the grant's current scope is refused.
-- **Refresh token:** 256-bit random, opaque. Only `HMAC-SHA256(pepper, token)` is stored (`CONNECTOR_TOKEN_PEPPER`
-  in Secret Manager), under the grant. Every refresh rotates it. Reuse of an already-rotated token **outside a
-  30 s grace window** revokes the whole grant (theft signal). Inside the window (Claude's concurrent proactive and
-  on-401 refreshes), it returns the same successor token instead of minting a third. To do that, the successor is kept
-  AES-256-GCM encrypted (key derived from the pepper) for those 30 s only, then deleted, so at rest there is never a
-  usable refresh token. Idle expiry 30 days, absolute
-  expiry 180 days, then the user signs in again.
-- **Authorization codes and pending requests** are stored hashed, single use, with short TTLs, and swept on read.
+- **Access token:** a JWT signed ES256 with a key from Supabase secrets (`CONNECTOR_SIGNING_JWK`, `kid` in the
+  header; rotation = add a new key, sign with it, keep the old public key for 15 min). Claims: `iss`, `aud` = MCP
+  URL, `sub` = Firebase uid, `client_id`, `gid` = grant id, `scope`, `iat`, `exp` (iat + 600), `jti`. The resource
+  server verifies the signature (ES256 only), `iss`, `aud`, `exp` (30 s skew), **then reads
+  `connector/grants/<sub>/<gid>`** and checks it exists, its `client_id` equals the token's, and the token's scope
+  is a subset of the grant's current scope.
+- **Refresh token:** 256-bit random, opaque. Only `HMAC-SHA256(pepper, token)` is stored (`CONNECTOR_TOKEN_PEPPER`,
+  a Supabase secret), in the **svc-only** `connector/refresh/<gid>`, never in the user-readable grant. Every refresh
+  rotates it. Reuse of an already-rotated token **outside a 30 s grace window** revokes the whole grant (theft
+  signal). Inside the window (Claude's concurrent proactive and on-401 refreshes), it returns the same successor
+  instead of minting a third. To do that, the successor is kept AES-256-GCM encrypted (key derived from the
+  pepper) for those 30 s only, then deleted, so at rest there is never a usable refresh token. Idle expiry 30 days,
+  absolute expiry 180 days, then the user signs in again.
+- **Single use over REST.** RTDB REST has no transactions, so every consume-once or counter update (pending
+  request, code, refresh rotation, rate counters) is a **conditional write**: read with `X-Firebase-ETag: true`,
+  write with `if-match: <etag>`, and on `412` re-read and re-decide (at most 3 tries, then fail closed). The tests
+  fire truly concurrent requests at the emulator, not at mocks (AS-T12a, AS-T4b/c).
+- **Authorization codes and pending requests** are stored under their hash, single use, with short TTLs, and are
+  swept on read.
 
 ### 4.3 Grants and revocation
 
-`connector/grants/<uid>/<gid>`: `{client_id, client_name, scopes, created_at, last_used_at, refresh: {hash,
-prev_hash, rotated_at, idle_exp, abs_exp}}`. One grant per (uid, client_id); re-consenting replaces its scopes.
+`connector/grants/<uid>/<gid>`: `{client_id, client_name, scopes, created_at, last_used_at}`, display fields and
+scopes only. **One grant per consent** (two Claude accounts, or claude.ai plus a second device, each get their own),
+at most 5 per user; a 6th consent revokes the oldest. Token material lives in svc-only `connector/refresh/<gid>`.
 
 - **Disconnect in the app** (Connected apps screen): deletes the grant. The rules let the user delete (not write)
   their own grant. The next MCP call fails at once (401, because the grant is read on every call), and the next
-  refresh fails with `invalid_grant`. Claude then asks the user to reconnect.
+  refresh fails with `invalid_grant` (the AS also checks the grant exists). Claude then asks the user to reconnect.
 - **Disconnect in Claude:** Claude's docs describe no revocation call to the server, so Claude simply deletes its
   copy of the tokens. Nobody else holds them, so the grant goes unused and expires 30 days after its last use. The
   grant still shows in Connected apps (with "last used") until then, and the user can remove it there.
-- `POST /oauth/revoke` (RFC 7009) also exists, for clients that do call it, and revokes the whole grant.
+- `POST AS/revoke` (RFC 7009) also exists, for clients that do call it, and revokes the whole grant.
+
 
 ## 5. Scopes and tools
 
@@ -168,23 +204,29 @@ entries per user (the oldest are swept on write). The Connected apps screen show
 
 ## 7. Abuse limits
 
-- Per uid: 60 tool calls/min, 1,000/day. Per IP (from `X-Forwarded-For` as set by Google's front end): 120
-  requests/min across all endpoints, plus 10 consent decisions/min. Counters live in `connector/rate/…` (fixed
-  windows, one transaction each). Over the limit → 429 with `Retry-After`.
-- `maxInstances: 5` and a 30 s timeout on each function cap the worst-case bill; the USER-set budget alert is the
-  backstop.
+- Per uid: 60 tool calls/min, 1,000/day. Per IP: 120 requests/min across all endpoints, plus 10 consent
+  decisions/min. The client IP is the entry **Supabase's edge proxy appends** (the right-most `X-Forwarded-For`
+  hop it adds, confirmed on staging by sending a forged header), never a client-supplied leading entry (AS-T14e).
+  Counters live in `connector/rate/…` (fixed windows, conditional writes as in §4.2). Over the limit → 429 with
+  `Retry-After`.
+- Cost: Supabase free tier (500k function calls/month) and Firebase Spark both stop at their quota rather than
+  bill, so the worst case is the connector (and the app's other edge functions) being throttled, not a bill. The
+  per-uid/IP limits keep one abuser well under that.
 - Bodies over 64 KB are refused before parsing.
 
 ## 8. Web hardening
 
-- MCP and token endpoints: no CORS headers (Claude calls them server-to-server), so browsers can't call them
-  cross-origin with credentials. There are no cookies anywhere.
-- Consent page: `Content-Security-Policy: default-src 'self'; script-src 'self' https://www.gstatic.com
-  https://apis.google.com; connect-src 'self' https://*.googleapis.com; frame-src https://<project>.firebaseapp.com
-  https://accounts.google.com; frame-ancestors 'none'`. Also HSTS, `Referrer-Policy: no-referrer`,
-  `X-Content-Type-Options: nosniff`, `Cache-Control: no-store` on every OAuth response.
-- Logs: structured, uid shown as its first 8 hex characters of SHA-256 only. Never tokens, codes, query strings or
-  Authorization headers (219's `redact` on any error text that reaches a log or a tool result).
+- `connector-mcp` and `AS/token`, `AS/revoke`: no CORS headers (Claude calls them server-to-server). `AS/start` and
+  `AS/decision`: CORS for exactly the consent origins (§4.1). No cookies anywhere.
+- **Every** function response, MCP included, carries `Cache-Control: private, no-store`, so no proxy or CDN can
+  ever serve one user's lists to another (RS-T13b). The two metadata files on Hosting are public and may be cached
+  (5 min).
+- Consent page (Hosting `headers` in firebase.json): `Content-Security-Policy: default-src 'self'; script-src 'self'
+  https://www.gstatic.com https://apis.google.com; connect-src 'self' https://<ref>.supabase.co
+  https://*.googleapis.com; frame-src https://<project>.firebaseapp.com https://accounts.google.com;
+  frame-ancestors 'none'`, HSTS, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`.
+- Logs: structured, uid shown as its first 8 hex characters of SHA-256 only. Never tokens, codes, nonces, query
+  strings or Authorization headers (219's `redact` on any error text that reaches a log or a tool result).
 
 ## 9. Data paths and rules (ada writes the rules + emulator tests)
 
@@ -193,13 +235,15 @@ connector/
   pending/<rid>            svc only
   codes/<hash>             svc only
   grants/<uid>/<gid>       svc writes; user <uid> reads; user may delete (newData null), never write
-  made/<uid>/<listId>      svc only (user may read)
-  audit/<uid>/<id>         svc writes; user reads
+  refresh/<gid>            svc only (token hashes, encrypted successor for 30 s)
+  made/<uid>/<listId>      svc writes; user may read
+  audit/<uid>/<id>         svc appends; user reads
   rate/<bucket>            svc only
   clients/<hash>           svc only (CIMD cache)
 ```
 
-`svc` = `auth.uid === 'svc:connector'`. Nothing else in the existing rules changes.
+`svc` = `auth.uid === 'svc:connector'`. The only change to existing rules is the svc guard on the open "create"
+rules (§3).
 
 ## 10. App (ada)
 
@@ -218,19 +262,26 @@ USER phone). Disconnect from Claude and the 30-day expiry work without it.
   Inspector and Claude Code (`claude mcp add --transport http`) against **staging**.
 - **Break tests:** each of us against the other's part, plus a fresh break-test pass on the diff, and
   `/security-review`.
-- **Staging (USER decides, asked after #16481):** (S1, recommended) a second Firebase project on Blaze with a test
-  account and a test family, the real claude.ai connected to it, and the claude.ai CIMD URL pinned there; or
-  (S2) staging functions in the production project, which touch real family data and can't really test rules
-  deploys. Production follows only after staging passes and USER says Yes to the deploy plan.
+- **Staging (USER decides after approving this design):** (S1, recommended, £0) a second free Firebase project
+  (test RTDB + Auth, a test account and family, its own Hosting) plus a second free Supabase project running the
+  same functions. The real claude.ai connects to it, and claude.ai's CIMD URL is pinned there. Or (S2) staging
+  functions under other names in the production Supabase project, pointed at production Firebase, which touches
+  real family data. Production follows only after staging passes and USER says Yes to the release plan.
 
-## 12. Deploy and rollback (exact commands go in CONTRACT.md)
+## 12. Release and rollback (exact commands go in CONTRACT.md)
 
-- Secrets: `firebase functions:secrets:set CONNECTOR_SIGNING_JWK`, `… CONNECTOR_TOKEN_PEPPER`.
-- `firebase deploy --only functions:connector,hosting,database` (rules go through the same review gate; CI
-  already deploys rules separately).
-- Rollback: `firebase hosting:rollback` (takes the URL away), `firebase functions:delete connectorMcp connectorAuth`,
-  rules revert by redeploying the previous commit. Emergency kill switch: delete `connector/grants` (every token
-  dies within one call).
+- USER console steps first: create the narrow service account + key (§2), register a Firebase **Web app** (its
+  public config goes into the consent page), and put the key in GitHub secret `CONNECTOR_DB_SERVICE_ACCOUNT_JSON`.
+  Signing key and pepper are generated by a script and set the same way (`CONNECTOR_SIGNING_JWK`,
+  `CONNECTOR_TOKEN_PEPPER`). None of them ever passes through the room.
+- Functions: CI's existing Supabase workflow (runs on push to master) gains the two connector functions (with
+  `--no-verify-jwt`) and the three secrets lines. So **merging to master is the production release**, and it
+  happens only after the review gate and USER's Yes.
+- Hosting + rules: a Firebase Hosting release (new; needs a CI token or USER's `firebase login` on linus) and the
+  existing rules release.
+- Rollback: delete the two connector functions in Supabase (the connector stops at once; the app's other functions
+  are untouched), roll back or disable Hosting, revert rules by releasing the previous commit. Emergency kill
+  switch: delete `connector/grants` (every token dies on its next call).
 
 ## 13. Retiring the 219 bot (after live)
 
@@ -240,7 +291,7 @@ question.
 
 ## 14. Open questions for USER
 
-1. Hosting A (Blaze) or B (#16481).
-2. Staging S1 or S2 (after 1).
-3. Console steps, if missing: a Firebase **Web app** registration (the consent page needs its config), and the
-   budget alert.
+1. ~~Hosting~~: Supabase + Firebase Hosting, free (USER #16485, #16487).
+2. Approve this design and threat model.
+3. Staging S1 or S2 (asked after 2).
+4. The console steps in §12, when we get there.
