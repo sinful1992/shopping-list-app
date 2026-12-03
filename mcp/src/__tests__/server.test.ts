@@ -1,6 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ToolError } from '../errors';
+import { ShapeError } from '../shapes';
 import { FirebaseClient } from '../firebase';
 import { makeService } from '../index';
 import { buildServer, fail, ServiceOrProblem } from '../server';
@@ -111,5 +112,6 @@ describe('fail', () => {
     expect(JSON.parse(fail(new Error('x'.repeat(500))).content[0].text).message).toHaveLength(200);
     expect(JSON.parse(fail('weird').content[0].text)).toEqual({ error: 'firebase_error', message: 'unexpected error' });
     expect(JSON.parse(fail(new ToolError('not_found', 'm')).content[0].text)).toEqual({ error: 'not_found', message: 'm' });
+    expect(JSON.parse(fail(new ShapeError('bad')).content[0].text)).toEqual({ error: 'invalid_input', message: 'bad' });
   });
 });

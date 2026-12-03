@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { ToolError } from './errors';
+import { ShapeError } from './shapes';
 import { MAX_ITEMS_PER_CALL, MAX_NAME, MAX_TEXT, ShoppingService } from './service';
 
 export type ServiceOrProblem = ShoppingService | { problem: string };
@@ -12,6 +13,7 @@ export function ok(value: unknown): Result {
 }
 
 export function fail(e: unknown): Result {
+  if (e instanceof ShapeError) e = new ToolError('invalid_input', e.message);
   const body = e instanceof ToolError
     ? { error: e.code, message: e.message, ...(e.details !== undefined ? { details: e.details } : {}) }
     : { error: 'firebase_error', message: (e as Error)?.message ? String((e as Error).message).slice(0, 200) : 'unexpected error' };
