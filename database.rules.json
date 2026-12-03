@@ -5,7 +5,7 @@
 
     "users": {
       "$uid": {
-        ".read": "auth != null && (
+        ".read": "auth != null && auth.uid !== 'svc:connector' && (
           auth.uid == $uid ||
           (root.child('users').child(auth.uid).child('familyGroupId').val() != null &&
            root.child('users').child(auth.uid).child('familyGroupId').val() == root.child('users').child($uid).child('familyGroupId').val()) ||
@@ -14,7 +14,7 @@
                .child(root.child('users').child(auth.uid).child('familyGroupId').val())
                .child('memberIds').hasChild($uid))
         )",
-        ".write": "auth != null && auth.uid == $uid && (
+        ".write": "auth != null && auth.uid !== 'svc:connector' && auth.uid == $uid && (
           !newData.exists() ||
           (
             (
@@ -43,8 +43,8 @@
 
     "familyGroups": {
       "$groupId": {
-        ".read": "auth != null && data.child('memberIds').child(auth.uid).exists()",
-        ".write": "auth != null &&
+        ".read": "auth != null && auth.uid !== 'svc:connector' && data.child('memberIds').child(auth.uid).exists()",
+        ".write": "auth != null && auth.uid !== 'svc:connector' &&
           !data.exists() &&
           newData.child('memberIds').child(auth.uid).val() === true &&
           (!newData.hasChild('subscriptionTier') || newData.child('subscriptionTier').val() === 'free') &&
@@ -52,8 +52,8 @@
 
         "memberIds": {
           "$userId": {
-            ".read": "auth != null && auth.uid == $userId",
-            ".write": "auth != null && (
+            ".read": "auth != null && auth.uid !== 'svc:connector' && auth.uid == $userId",
+            ".write": "auth != null && auth.uid !== 'svc:connector' && (
               (auth.uid == $userId && data.parent().child($userId).exists()) ||
               (root.child('familyGroups').child($groupId).child('memberIds').hasChild(auth.uid) &&
                root.child('familyGroups').child($groupId).child('joinRequests').child($userId).exists() &&
@@ -69,10 +69,10 @@
         },
 
         "joinRequests": {
-          ".read": "auth != null && root.child('familyGroups').child($groupId).child('memberIds').hasChild(auth.uid)",
+          ".read": "auth != null && auth.uid !== 'svc:connector' && root.child('familyGroups').child($groupId).child('memberIds').hasChild(auth.uid)",
           "$userId": {
-            ".read": "auth != null && auth.uid == $userId",
-            ".write": "auth != null && (
+            ".read": "auth != null && auth.uid !== 'svc:connector' && auth.uid == $userId",
+            ".write": "auth != null && auth.uid !== 'svc:connector' && (
               auth.uid == $userId ||
               (data.exists() && root.child('familyGroups').child($groupId).child('memberIds').hasChild(auth.uid))
             )",
@@ -88,18 +88,18 @@
         },
 
         "subscriptionTier": {
-          ".write": "auth != null && auth.token.admin === true"
+          ".write": "auth != null && auth.uid !== 'svc:connector' && auth.token.admin === true"
         },
 
         "invitationCode": {
-          ".write": "auth != null && root.child('familyGroups').child($groupId).child('memberIds').hasChild(auth.uid)",
+          ".write": "auth != null && auth.uid !== 'svc:connector' && root.child('familyGroups').child($groupId).child('memberIds').hasChild(auth.uid)",
           ".validate": "newData.isString()"
         },
 
         "lists": {
           "$listId": {
-            ".read": "auth != null && root.child('familyGroups').child($groupId).child('memberIds').hasChild(auth.uid)",
-            ".write": "auth != null && root.child('familyGroups').child($groupId).child('memberIds').hasChild(auth.uid)",
+            ".read": "auth != null && auth.uid !== 'svc:connector' && root.child('familyGroups').child($groupId).child('memberIds').hasChild(auth.uid)",
+            ".write": "auth != null && auth.uid !== 'svc:connector' && root.child('familyGroups').child($groupId).child('memberIds').hasChild(auth.uid)",
             ".validate": "newData.hasChildren(['name', 'createdBy', 'createdAt', 'familyGroupId']) && newData.child('createdAt').isNumber() && newData.child('createdAt').val() > 0 && newData.child('name').isString() && newData.child('createdBy').isString() && newData.child('familyGroupId').isString()"
           }
         },
@@ -107,8 +107,8 @@
         "items": {
           ".indexOn": ["listId"],
           "$itemId": {
-            ".read": "auth != null && root.child('familyGroups').child($groupId).child('memberIds').hasChild(auth.uid)",
-            ".write": "auth != null && root.child('familyGroups').child($groupId).child('memberIds').hasChild(auth.uid)",
+            ".read": "auth != null && auth.uid !== 'svc:connector' && root.child('familyGroups').child($groupId).child('memberIds').hasChild(auth.uid)",
+            ".write": "auth != null && auth.uid !== 'svc:connector' && root.child('familyGroups').child($groupId).child('memberIds').hasChild(auth.uid)",
             ".validate": "newData.hasChildren(['name', 'listId', 'createdBy', 'checked']) && newData.child('name').isString() && newData.child('listId').isString() && newData.child('createdBy').isString() && newData.child('checked').isBoolean()"
           }
         },
@@ -116,16 +116,16 @@
         "priceHistory": {
           ".indexOn": ["recordedAt"],
           "$recordId": {
-            ".read": "auth != null && root.child('familyGroups').child($groupId).child('memberIds').hasChild(auth.uid)",
-            ".write": "auth != null && root.child('familyGroups').child($groupId).child('memberIds').hasChild(auth.uid)",
+            ".read": "auth != null && auth.uid !== 'svc:connector' && root.child('familyGroups').child($groupId).child('memberIds').hasChild(auth.uid)",
+            ".write": "auth != null && auth.uid !== 'svc:connector' && root.child('familyGroups').child($groupId).child('memberIds').hasChild(auth.uid)",
             ".validate": "newData.hasChildren(['id', 'itemName', 'price', 'recordedAt', 'familyGroupId']) && newData.child('price').isNumber() && newData.child('recordedAt').isNumber() && newData.child('itemName').isString() && newData.child('familyGroupId').isString()"
           }
         },
 
         "storeLayouts": {
           "$layoutId": {
-            ".read": "auth != null && root.child('familyGroups').child($groupId).child('memberIds').hasChild(auth.uid)",
-            ".write": "auth != null && root.child('familyGroups').child($groupId).child('memberIds').hasChild(auth.uid)",
+            ".read": "auth != null && auth.uid !== 'svc:connector' && root.child('familyGroups').child($groupId).child('memberIds').hasChild(auth.uid)",
+            ".write": "auth != null && auth.uid !== 'svc:connector' && root.child('familyGroups').child($groupId).child('memberIds').hasChild(auth.uid)",
             ".validate": "newData.hasChildren(['storeName', 'categoryOrder', 'familyGroupId', 'createdBy', 'createdAt']) && newData.child('storeName').isString() && newData.child('familyGroupId').isString() && newData.child('createdBy').isString() && newData.child('categoryOrder').hasChildren()"
           }
         },
@@ -133,8 +133,8 @@
         "categoryHistory": {
           "$itemHash": {
             "$category": {
-              ".read": "auth != null && root.child('familyGroups').child($groupId).child('memberIds').hasChild(auth.uid)",
-              ".write": "auth != null && root.child('familyGroups').child($groupId).child('memberIds').hasChild(auth.uid)",
+              ".read": "auth != null && auth.uid !== 'svc:connector' && root.child('familyGroups').child($groupId).child('memberIds').hasChild(auth.uid)",
+              ".write": "auth != null && auth.uid !== 'svc:connector' && root.child('familyGroups').child($groupId).child('memberIds').hasChild(auth.uid)",
               ".validate": "newData.hasChildren(['usageCount', 'lastUsedAt', 'createdAt']) && newData.child('usageCount').isNumber() && newData.child('lastUsedAt').isNumber() && newData.child('createdAt').isNumber()"
             }
           }
@@ -144,8 +144,8 @@
 
     "invitations": {
       "$code": {
-        ".read": "auth != null",
-        ".write": "auth != null && (
+        ".read": "auth != null && auth.uid !== 'svc:connector'",
+        ".write": "auth != null && auth.uid !== 'svc:connector' && (
           (newData.exists() && data.exists() &&
             root.child('familyGroups').child(data.child('groupId').val()).child('memberIds').hasChild(auth.uid)) ||
           (newData.exists() && !data.exists() && (
@@ -158,11 +158,36 @@
       }
     },
 
+    "connector": {
+      ".read": "auth != null && auth.uid === 'svc:connector'",
+      ".write": "auth != null && auth.uid === 'svc:connector'",
+      "grants": {
+        "$uid": {
+          ".read": "auth != null && auth.uid === $uid",
+          ".write": "auth != null && auth.uid === $uid && !newData.exists()",
+          "$gid": { ".write": "auth != null && auth.uid === $uid && !newData.exists()" }
+        }
+      },
+      "made": {
+        "$uid": {
+          ".read": "auth != null && auth.uid === $uid",
+          ".write": "auth != null && auth.uid === $uid && !newData.exists()",
+          "$listId": { ".write": "auth != null && auth.uid === $uid && !newData.exists()" }
+        }
+      },
+      "audit": {
+        "$uid": {
+          ".read": "auth != null && auth.uid === $uid",
+          ".write": "auth != null && auth.uid === $uid && !newData.exists()"
+        }
+      }
+    },
+
     "urgentItems": {
       "$familyGroupId": {
         ".indexOn": ["createdAt"],
-        ".read": "auth != null && root.child('familyGroups').child($familyGroupId).child('memberIds').hasChild(auth.uid)",
-        ".write": "auth != null && root.child('familyGroups').child($familyGroupId).child('memberIds').hasChild(auth.uid)",
+        ".read": "auth != null && auth.uid !== 'svc:connector' && root.child('familyGroups').child($familyGroupId).child('memberIds').hasChild(auth.uid)",
+        ".write": "auth != null && auth.uid !== 'svc:connector' && root.child('familyGroups').child($familyGroupId).child('memberIds').hasChild(auth.uid)",
         "$itemId": {
           ".validate": "newData.hasChildren(['name', 'createdBy', 'createdAt', 'familyGroupId']) && newData.child('createdAt').isNumber() && newData.child('createdAt').val() > 0 && newData.child('name').isString() && newData.child('createdBy').isString() && newData.child('familyGroupId').isString()"
         }
