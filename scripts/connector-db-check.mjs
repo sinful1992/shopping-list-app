@@ -1,6 +1,7 @@
 // Task 220: checks that the connector's database key works, without printing any secret.
 // Reads DB_SA (service account JSON) and DB_URL from the environment; prints only field presence and HTTP codes.
 // Exit 0 when a token can be minted and a shallow read of /connector succeeds, 1 otherwise.
+import { Buffer } from 'node:buffer'
 import { createSign } from 'node:crypto'
 
 const b64url = s => Buffer.from(s).toString('base64url')
