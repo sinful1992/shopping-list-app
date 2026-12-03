@@ -269,3 +269,38 @@ describe('missing issuer or MCP url', () => {
     await rejects(T2.verifyAccessToken('a.b.c', NOW), 'server_error');
   });
 });
+
+describe('stage separation (cenv)', () => {
+  it('production never falls back to CONNECTOR_STAGING_* settings', async () => {
+    const saved = { ...ENV };
+    for (const k of Object.keys(ENV)) { ENV[k.replace('CONNECTOR_', 'CONNECTOR_STAGING_')] = ENV[k]; delete ENV[k]; }
+    let T2!: typeof import('../tokens');
+    jest.isolateModules(() => { T2 = require('../tokens'); });
+    try {
+      await rejects(T2.signAccessToken(BASE, NOW), 'server_error');
+    } finally {
+      for (const k of Object.keys(ENV)) delete ENV[k];
+      Object.assign(ENV, saved);
+    }
+  });
+  it('the staging copy reads only CONNECTOR_STAGING_* settings', async () => {
+    const saved = { ...ENV };
+    for (const k of Object.keys(ENV)) { ENV[k.replace('CONNECTOR_', 'CONNECTOR_STAGING_')] = ENV[k]; delete ENV[k]; }
+    let T2!: typeof import('../tokens');
+    jest.isolateModules(() => {
+      jest.doMock('../env.ts', () => {
+        const real = jest.requireActual('../env.ts');
+        return { ...real, cenv: (n: any) => real.cenv(n, 'staging') };
+      });
+      T2 = require('../tokens');
+    });
+    try {
+      const c = await T2.verifyAccessToken(await T2.signAccessToken(BASE, NOW), NOW);
+      expect(c.iss).toBe(ISS);
+    } finally {
+      jest.dontMock('../env.ts');
+      for (const k of Object.keys(ENV)) delete ENV[k];
+      Object.assign(ENV, saved);
+    }
+  });
+});

@@ -2,7 +2,9 @@
 //
 // connector-auth mints them with signAccessToken; connector-mcp checks them with
 // verifyAccessToken, then reads the grant (that part is the resource server's).
-// No imports, so the same file runs in Deno (edge functions) and in jest (node).
+// Settings come through cenv() (env.ts), so staging reads CONNECTOR_STAGING_* and production CONNECTOR_*.
+
+import { cenv } from './env.ts'
 
 export type Scope = 'lists:read' | 'lists:write' | 'lists:delete'
 export const SCOPES: readonly Scope[] = ['lists:read', 'lists:write', 'lists:delete']
@@ -34,12 +36,8 @@ export class TokenError extends Error {
   }
 }
 
-function env(name: string): string {
-  return (globalThis as { Deno?: { env: { get(n: string): string | undefined } } }).Deno?.env.get(name) || ''
-}
-
-export const ISSUER: string = env('CONNECTOR_ISSUER')
-export const MCP_URL: string = env('CONNECTOR_MCP_URL')
+export const ISSUER: string = cenv('ISSUER')
+export const MCP_URL: string = cenv('MCP_URL')
 
 /** RTDB-safe key: the same rule as 219's isSafeKey (mcp/src/firebase.ts). */
 export function isSafeKey(key: unknown): key is string {
@@ -99,7 +97,7 @@ const ALG = { name: 'ECDSA', namedCurve: 'P-256' } as const
 const SIGN_ALG = { name: 'ECDSA', hash: 'SHA-256' } as const
 
 async function loadKeys(raw: string): Promise<KeySet> {
-  const bad = (why: string) => new TokenError('server_error', `CONNECTOR_SIGNING_JWK: ${why}`)
+  const bad = (why: string) => new TokenError('server_error', `signing keys: ${why}`)
   let parsed: unknown
   try { parsed = JSON.parse(raw) } catch { throw bad('not JSON') }
   const keys = (parsed as { keys?: unknown })?.keys
@@ -128,8 +126,8 @@ async function loadKeys(raw: string): Promise<KeySet> {
 }
 
 function keys(): Promise<KeySet> {
-  const raw = env('CONNECTOR_SIGNING_JWK')
-  if (!raw) return Promise.reject(new TokenError('server_error', 'CONNECTOR_SIGNING_JWK is not set'))
+  const raw = cenv('SIGNING_JWK')
+  if (!raw) return Promise.reject(new TokenError('server_error', 'signing keys not set'))
   if (raw !== _keysFor || !_keys) {
     _keysFor = raw
     _keys = loadKeys(raw)
@@ -139,7 +137,7 @@ function keys(): Promise<KeySet> {
 }
 
 function config(): void {
-  if (!ISSUER || !MCP_URL) throw new TokenError('server_error', 'CONNECTOR_ISSUER / CONNECTOR_MCP_URL not set')
+  if (!ISSUER || !MCP_URL) throw new TokenError('server_error', 'issuer / MCP url not set')
 }
 
 // ---------- sign / verify ----------
