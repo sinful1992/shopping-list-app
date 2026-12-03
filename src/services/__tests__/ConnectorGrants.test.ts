@@ -414,6 +414,20 @@ describe('deleteConnectorData', () => {
     expect(CrashReporting.recordError).toHaveBeenCalledTimes(3);
   });
 
+  it('disconnects grants in parallel, so a hung server costs one timeout, not one per grant (linus #16564 b)', async () => {
+    mockTree['/connector/grants/u1'] = { g1: {}, g2: {}, g3: {} };
+    let started = 0;
+    const releases: Array<() => void> = [];
+    const fetchMock = jest.fn(() => { started++; return new Promise<Response>(res2 => releases.push(() => res2(res(200, { scopes: [] })))); });
+    const { d } = deps([], { fetch: fetchMock as unknown as typeof fetch });
+    const p = deleteConnectorData('u1', d);
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    expect(started).toBe(3);
+    releases.forEach(r => r());
+    await p;
+    expect(mockRemoved).toEqual(['/connector/grants/u1', '/connector/made/u1', '/connector/audit/u1']);
+  });
+
   it('makes no server call when there are no grants', async () => {
     const { d, fetchMock } = deps([]);
     await deleteConnectorData('u1', d);

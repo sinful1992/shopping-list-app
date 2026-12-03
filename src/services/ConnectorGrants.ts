@@ -289,9 +289,9 @@ export async function deleteConnectorData(uid: string, deps: AuthDeps = defaultA
   const db = getDatabase();
   try {
     const snap = await get(ref(db, grantsPath(uid)));
-    for (const g of parseGrants(snap.val())) {
-      await setGrantScopes(g.gid, [], deps).catch(() => { /* the delete below removes it anyway */ });
-    }
+    // In parallel: a hung server costs one timeout, not one per grant, while the user waits on the deletion.
+    await Promise.all(parseGrants(snap.val()).map(g =>
+      setGrantScopes(g.gid, [], deps).catch(() => { /* the delete below removes it anyway */ })));
   } catch (e) {
     CrashReporting.recordError(e as Error, 'ConnectorGrants deleteConnectorData read');
   }
