@@ -116,7 +116,7 @@ jobs:
             "CONNECTOR_STAGING_ISSUER=$ISSUER" \
             "CONNECTOR_STAGING_MCP_URL=$FUNCTIONS_BASE/connector-mcp-staging" \
             "CONNECTOR_STAGING_CONSENT_ORIGINS=$ISSUER" \
-            'CONNECTOR_STAGING_CLIENTS=["https://claude.ai/oauth/claude-code-client-metadata"]' >/dev/null
+            'CONNECTOR_STAGING_CLIENTS=["https://claude.ai/oauth/claude-code-client-metadata","https://claude.ai/oauth/mcp-oauth-client-metadata"]' >/dev/null
 
       - name: Deploy staging functions
         env:

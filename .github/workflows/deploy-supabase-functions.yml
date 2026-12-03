@@ -87,7 +87,7 @@ jobs:
         run: |
           base="https://$SUPABASE_PROJECT_ID.supabase.co/functions/v1"
           issuer="https://$FB_PROJECT.web.app"
-          clients=${CLIENTS:-'["https://claude.ai/oauth/claude-code-client-metadata"]'}
+          clients=${CLIENTS:-'["https://claude.ai/oauth/claude-code-client-metadata","https://claude.ai/oauth/mcp-oauth-client-metadata"]'}
           echo "$clients" | jq -e 'type == "array" and length > 0 and all(.[]; type == "string" and startswith("https://"))' >/dev/null \
             || { echo "::error::CONNECTOR_CLIENTS is not a JSON array of https URLs"; exit 1; }
           # One line: a pretty-printed key reached Supabase broken in staging (500 on every call, task 220).
