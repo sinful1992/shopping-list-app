@@ -60,6 +60,8 @@ jobs:
           missing=""
           for n in DB_SA JWK PEPPER FB_SA FB_PROJECT DB_URL; do [ -n "${!n}" ] || missing="$missing $n"; done
           if [ -n "$missing" ]; then echo "::error::missing GitHub secrets:$missing"; exit 1; fi
+          # The key must mint a token and read the database before anything is pushed (prints codes only).
+          node scripts/connector-db-check.mjs
 
       # The issuer is the preview channel's own URL, so the channel must exist before anything is rendered.
       - name: Staging Hosting channel URL
@@ -104,6 +106,8 @@ jobs:
           ISSUER: ${{ steps.channel.outputs.issuer }}
         run: |
           for n in DB_SA JWK PEPPER ISSUER; do [ -n "${!n}" ] || { echo "::error::empty $n"; exit 1; }; done
+          # One line: a pasted, pretty-printed key would otherwise reach Supabase with raw newlines.
+          DB_SA=$(printf '%s' "$DB_SA" | jq -c .)
           # Bash-quoted arguments: no dotenv parsing of the JSON values; output discarded (it lists names only).
           supabase secrets set --project-ref "$SUPABASE_PROJECT_ID" \
             "CONNECTOR_DB_SERVICE_ACCOUNT=$DB_SA" \
