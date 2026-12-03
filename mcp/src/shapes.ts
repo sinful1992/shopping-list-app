@@ -86,6 +86,17 @@ export function stripRetailer(name: string): string {
   return rest.length > 0 ? rest : trimmed;
 }
 
+/**
+ * The name without a trailing shop selling word: "Red Peppers Each" → "Red Peppers", "Leeks Loose" → "Leeks"
+ * (USER #16442: "2x red peppers each" reads badly). Only a last word "each" or "loose" goes; "Loose Leaf Tea"
+ * and pack words ("4 Pack", "Twin Pack") stay, and a name that is only that word is kept.
+ */
+export function stripSellingWord(name: string): string {
+  const trimmed = name.trim();
+  const rest = trimmed.replace(/[\s,\-–]+(?:each|loose)\.?$/i, '').trim();
+  return rest.length > 0 ? rest : trimmed;
+}
+
 export function newId(): string {
   return randomUUID();
 }
@@ -165,7 +176,7 @@ function parseQuantity(q: ItemInput['quantity']): number {
 export function buildItem(input: ItemInput, listId: string, uid: string, sortOrder: number, now: number,
                           id: string = newId()): FbItem {
   if (!input || typeof input !== 'object') throw new ShapeError('item must be an object');
-  let name = stripRetailer(cleanText(input.name, 'item name', MAX_NAME));
+  let name = stripSellingWord(stripRetailer(cleanText(input.name, 'item name', MAX_NAME)));
   const unitQty = parseQuantity(input.quantity);
 
   let measurementValue: number | null = null;

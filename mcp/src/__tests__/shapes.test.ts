@@ -1,6 +1,6 @@
 import {
   CATEGORIES, ShapeError, newId, buildList, buildItem, deleteListPatch, parseSize,
-  sectionToCategory, isSectionLine, parseShoppingLine, parseShoppingText, MAX_NAME, MAX_QTY, stripRetailer,
+  sectionToCategory, isSectionLine, parseShoppingLine, parseShoppingText, MAX_NAME, MAX_QTY, stripRetailer, stripSellingWord,
 } from '../shapes';
 
 import { readFileSync } from 'node:fs';
@@ -272,7 +272,7 @@ describe('round trip through the app mappers', () => {
         unitQty: Number(input.quantity), price: input.price, category: input.category,
         measurementValue: fb.measurementValue, measurementUnit: fb.measurementUnit, quantity: null,
       });
-      expect(app.name.startsWith(stripRetailer(input.name))).toBe(true);
+      expect(app.name.startsWith(stripSellingWord(stripRetailer(input.name)))).toBe(true);
       expect(app.name).not.toMatch(/^Tesco/);
     });
   });
@@ -319,6 +319,24 @@ describe('store name left out of item names (USER #16428)', () => {
     const names = parseShoppingText(TESCO).map(i => buildItem(i, 'L1', UID, 1, NOW).name);
     expect(names.filter(n => /^tesco/i.test(n))).toEqual([]);
     expect(names).toEqual(expect.arrayContaining(['Chicken Stock Cubes 10 Pack', 'Lee Kum Kee Hoisin Sauce', 'Saxa Table Salt Mini Pot (skip if you have it)', 'Granulated Sugar (skip if you have it)']));
+    expect(new Set(names).size).toBe(45);
+  });
+});
+
+describe('trailing "Each" / "Loose" left out (USER #16442)', () => {
+  it.each([
+    ['Red Peppers Each', 'Red Peppers'], ['Leeks Loose', 'Leeks'], ['Limes each', 'Limes'], ['Bananas, loose', 'Bananas'],
+    ['Avocado - Each.', 'Avocado'], ['Loose Leaf Tea', 'Loose Leaf Tea'], ['Each', 'Each'], ['Loose', 'Loose'],
+    ['Garlic 4 Pack', 'Garlic 4 Pack'], ['Lettuce Twin Pack', 'Lettuce Twin Pack'], ['Peaches', 'Peaches'], ['Mongoose', 'Mongoose'],
+  ])('%p → %p', (inp, out) => { expect(stripSellingWord(inp)).toBe(out); });
+  it('buildItem: "Tesco Red Peppers Each" ×2 → "Red Peppers", note still after it', () => {
+    expect(buildItem({ name: 'Tesco Red Peppers Each', quantity: 2 }, 'L1', UID, 1, NOW).name).toBe('Red Peppers');
+    expect(buildItem({ name: 'Tesco Limes Each', note: 'ripe' }, 'L1', UID, 1, NOW).name).toBe('Limes (ripe)');
+  });
+  it('the 45 Tesco items: none ends in Each/Loose, still 45 unique', () => {
+    const names = parseShoppingText(TESCO).map(i => buildItem(i, 'L1', UID, 1, NOW).name);
+    expect(names.filter(n => /(each|loose)$/i.test(n))).toEqual([]);
+    expect(names).toEqual(expect.arrayContaining(['Red Peppers', 'Leeks', 'Limes', 'Garlic 4 Pack']));
     expect(new Set(names).size).toBe(45);
   });
 });
