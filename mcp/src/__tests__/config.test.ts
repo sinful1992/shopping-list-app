@@ -14,7 +14,7 @@ describe('parseEnvFile', () => {
 describe('defaultEnvPath', () => {
   it('uses SHOPPING_MCP_ENV when set, else ~/.config/shopping-mcp/env', () => {
     expect(defaultEnvPath({ SHOPPING_MCP_ENV: '/tmp/e' })).toBe('/tmp/e');
-    expect(defaultEnvPath({})).toMatch(/\.config\/shopping-mcp\/env$/);
+    expect(defaultEnvPath({})).toMatch(/\.config[\\/]shopping-mcp[\\/]env$/);
   });
 });
 

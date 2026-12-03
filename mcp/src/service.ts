@@ -16,10 +16,21 @@ interface RawItem { id?: string; name?: unknown; quantity?: unknown; unitQty?: u
 /** Lists written before status existed have none; the app treats them as active. */
 const statusOf = (l: RawList) => (typeof l.status === 'string' && l.status ? l.status : 'active');
 
-const norm = (s: unknown) => String(s ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+const norm = (s: unknown) => String(s ?? '').normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
 
 export class ShoppingService {
   private ctx: { uid: string; groupId: string } | null = null;
+  private writeChain: Promise<unknown> = Promise.resolve();
+
+  /**
+   * Writes run one at a time in this process, so two create_list("X") or add_items calls sent together
+   * cannot both pass the name/duplicate check before either writes (ada review #16397 point 4).
+   */
+  private exclusive<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.writeChain.then(fn, fn);
+    this.writeChain = run.catch(() => undefined);
+    return run;
+  }
 
   constructor(private readonly db: Db, private readonly now: () => number = Date.now) {}
 
@@ -111,7 +122,11 @@ export class ShoppingService {
     return { list: { id: list.id, name: String(list.name ?? ''), status: statusOf(list) }, items };
   }
 
-  async createList(name: string) {
+  createList(name: string) {
+    return this.exclusive(() => this.createListNow(name));
+  }
+
+  private async createListNow(name: string) {
     const clean = String(name ?? '').trim().replace(/\s+/g, ' ');
     if (!clean || clean.length > MAX_NAME) throw new ToolError('invalid_input', `name must be 1-${MAX_NAME} characters`);
     const { uid, groupId } = await this.context();
@@ -128,7 +143,11 @@ export class ShoppingService {
     return { list: { id: list.id, name: list.name } };
   }
 
-  async addItems(ref: string, inputs: shapes.ItemInput[]) {
+  addItems(ref: string, inputs: shapes.ItemInput[]) {
+    return this.exclusive(() => this.addItemsNow(ref, inputs));
+  }
+
+  private async addItemsNow(ref: string, inputs: shapes.ItemInput[]) {
     if (!Array.isArray(inputs) || inputs.length === 0) throw new ToolError('invalid_input', 'items must be a non-empty array');
     if (inputs.length > MAX_ITEMS_PER_CALL) throw new ToolError('invalid_input', `at most ${MAX_ITEMS_PER_CALL} items per call`);
     const { uid, groupId } = await this.context();
@@ -136,7 +155,11 @@ export class ShoppingService {
     if (statusOf(list) !== 'active') throw new ToolError('invalid_input', `list "${String(list.name)}" is ${statusOf(list)}; add to an active list`);
     const existing = await this.rawItems(groupId, list.id);
     const seen = new Set(existing.filter((i) => i.checked !== true).map((i) => norm(i.name)));
-    let sort = existing.reduce((m, i) => (typeof i.sortOrder === 'number' && i.sortOrder > m ? i.sortOrder : m), -1) + 1;
+    let sort = existing.reduce((m, i) => {
+      const n = i.sortOrder === null || i.sortOrder === '' ? NaN : Number(i.sortOrder);
+      return Number.isFinite(n) && n > m ? n : m;
+    }, -1) + 1;
+    sort = Math.floor(sort);
     const now = this.now();
     const skipped: Array<{ name: string; reason: string }> = [];
     const built: shapes.FbItem[] = [];
@@ -177,7 +200,7 @@ export class ShoppingService {
     let section: string | null = null;
     const items: shapes.ItemInput[] = [];
     const unparsed: string[] = [];
-    for (const line of text.split(/\r?\n/)) {
+    for (const line of text.split(/\r\n|\r|\n/)) {
       if (!line.trim()) continue;
       const item = shapes.parseShoppingLine(line, section);
       if (item) { items.push(item); continue; }
@@ -194,7 +217,11 @@ export class ShoppingService {
     return { ...res, skipped: [...res.skipped, ...unparsed.map((name) => ({ name, reason: 'could not parse' }))] };
   }
 
-  async deleteList(ref: string) {
+  deleteList(ref: string) {
+    return this.exclusive(() => this.deleteListNow(ref));
+  }
+
+  private async deleteListNow(ref: string) {
     const { uid, groupId } = await this.context();
     const list = this.resolve(ref, await this.rawLists(groupId));
     if (list.createdBy !== uid) {

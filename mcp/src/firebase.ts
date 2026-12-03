@@ -21,6 +21,18 @@ function assertPath(segments: string[]): string {
   return segments.map(encodeURIComponent).join('/');
 }
 
+/**
+ * Strips anything secret from text that goes back to the caller (and so into Claude's transcript): `auth=`,
+ * `key=`, `refresh_token=` query values, JWT-looking strings, and the exact secrets this client holds.
+ */
+export function redact(text: string, secrets: Array<string | null | undefined> = []): string {
+  let out = String(text ?? '')
+    .replace(/\b(auth|key|refresh_token|access_token|id_token)=[^&\s"']*/gi, '$1=[redacted]')
+    .replace(/\beyJ[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]+){1,2}/g, '[redacted]');
+  for (const sec of secrets) if (sec && sec.length >= 4) out = out.split(sec).join('[redacted]');
+  return out;
+}
+
 async function readJson(res: { text(): Promise<string> }): Promise<any> {
   const t = await res.text();
   if (!t) return null;
@@ -44,6 +56,10 @@ export class FirebaseClient {
 
   constructor(private readonly config: Config, private readonly fetchFn: FetchFn, private readonly now: () => number = Date.now) {}
 
+  private clean(text: string): string {
+    return redact(text, [this.idToken, this.refreshToken, this.config.password, this.config.apiKey]);
+  }
+
   private async authCall(url: string, body: string, contentType: string): Promise<any> {
     let res;
     try {
@@ -51,13 +67,13 @@ export class FirebaseClient {
         method: 'POST', headers: { 'Content-Type': contentType }, body,
       });
     } catch (e) {
-      throw new ToolError('firebase_error', `sign-in request failed: ${(e as Error).message}`);
+      throw new ToolError('firebase_error', `sign-in request failed: ${this.clean((e as Error)?.message ?? String(e))}`);
     }
     const json = await readJson(res);
     if (!res.ok) {
       const msg = String(json?.error?.message || json?.error || res.status);
       // Firebase Auth codes like INVALID_LOGIN_CREDENTIALS, USER_DISABLED, TOKEN_EXPIRED: safe to show, no secrets.
-      throw new ToolError('not_signed_in', `Firebase sign-in refused: ${msg.slice(0, 120)}`);
+      throw new ToolError('not_signed_in', `Firebase sign-in refused: ${this.clean(msg).slice(0, 120)}`);
     }
     return json;
   }
@@ -131,17 +147,22 @@ export class FirebaseClient {
         });
       } catch (e) {
         // Never echo the URL: it carries the token.
-        throw new ToolError('firebase_error', `database request failed: ${(e as Error).message}`);
+        throw new ToolError('firebase_error', `database request failed: ${this.clean((e as Error)?.message ?? String(e))}`);
       }
       const json = await readJson(res);
       if (res.ok) return json;
       const msg = String(json?.error ?? '');
-      if (res.status === 401 && /expired|invalid|could not parse auth token/i.test(msg) && attempt === 0) continue;
+      if (res.status === 401 && /expired|invalid|could not parse auth token/i.test(msg)) {
+        if (attempt === 0) continue;
+        // A fresh token refused as expired again: an auth problem (clock skew, revoked), not membership.
+        throw new ToolError('not_signed_in', 'the database refused a freshly refreshed token as expired or invalid (check the server clock)');
+      }
       if (res.status === 401 || res.status === 403 || /permission denied/i.test(msg)) {
         throw new ToolError('not_a_member', 'the database rules refused this (is the Claude account still a member of the family?)');
       }
-      throw new ToolError('firebase_error', `database ${method} failed (${res.status}): ${msg.slice(0, 160)}`);
+      throw new ToolError('firebase_error', `database ${method} failed (${res.status}): ${this.clean(msg).slice(0, 160)}`);
     }
+    /* istanbul ignore next -- the loop always returns or throws */
     throw new ToolError('firebase_error', 'database auth retry failed');
   }
 

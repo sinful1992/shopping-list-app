@@ -50,11 +50,12 @@ describe('FirebaseClient', () => {
     expect(fake.refreshes).toBe(1);
   });
 
-  it('a second auth failure in a row is not retried forever', async () => {
+  it('expired again after a fresh refresh is not_signed_in (auth/clock), not retried forever', async () => {
     const { fake, client } = setup();
     await client.getUid();
     fake.forcedDb.push({ status: 401, body: { error: 'Auth token is expired' } }, { status: 401, body: { error: 'Auth token is expired' } });
-    expect(await code(client.get(['users', 'bot']))).toBe('not_a_member');
+    expect(await code(client.get(['users', 'bot']))).toBe('not_signed_in');
+    expect(fake.refreshes).toBe(1);
   });
 
   it('falls back to a password sign-in when the refresh token was revoked', async () => {
