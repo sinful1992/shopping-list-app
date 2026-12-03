@@ -300,6 +300,27 @@ describe('T6/T7 clients and redirects', () => {
     expect(e.fetched).toEqual([]);
   });
 
+  it('AS-T6a2: a refused client_id is logged as scheme + host + path only, so a new client can be learned', async () => {
+    const e = await setup();
+    await e.start({ client_id: 'https://user:pw@new.example:8443/oauth/meta?session=SECRET#frag' });
+    const line = e.logs.find(l => l.refused_client !== undefined);
+    expect(line).toMatchObject({ route: 'start', refused_client: 'https://new.example:8443/oauth/meta' });
+    expect(JSON.stringify(e.logs)).not.toMatch(/SECRET|pw@|frag/);
+    const allowed = await setup();
+    await allowed.start();
+    expect(allowed.logs.some(l => l.refused_client !== undefined)).toBe(false);
+  });
+
+  it('clientIdForLog: caps, refuses non-web and junk, masks odd characters', () => {
+    expect(H.clientIdForLog(`https://a.example/${'x'.repeat(300)}`)).toHaveLength(120);
+    expect(H.clientIdForLog('ftp://a.example/x')).toBe('(not a web URL)');
+    expect(H.clientIdForLog('data:text/plain,x')).toBe('(not a web URL)');
+    expect(H.clientIdForLog('not a url')).toBe('(not a URL)');
+    expect(H.clientIdForLog(42)).toBe('(not a string)');
+    expect(H.clientIdForLog('https://a.example/p%20q')).toBe('https://a.example/p%20q');
+    expect(H.clientIdForLog('http://127.0.0.1:3/cb')).toBe('http://127.0.0.1:3/cb');
+  });
+
   it('AS-T6b: an allow-listed client with a redirect not in its document → refused', async () => {
     const e = await setup({ cache: false, docs: { [CAI]: { ...CAI_DOC, redirect_uris: ['https://claude.ai/other'] } } });
     expect((await e.start({ client_id: CAI, redirect_uri: CAI_REDIRECT })).r.status).toBe(400);

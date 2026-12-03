@@ -137,6 +137,18 @@ function parseForm(req: Request, text: string): Record<string, string> {
   return out
 }
 
+/** A refused client_id for the log: scheme, host and path only (no userinfo, query or fragment), at most 120 chars. */
+export function clientIdForLog(v: unknown): string {
+  if (typeof v !== 'string') return '(not a string)'
+  try {
+    const u = new URL(v)
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return '(not a web URL)'
+    return `${u.protocol}//${u.host}${u.pathname}`.replace(/[^\x21-\x7e]/g, '?').slice(0, 120)
+  } catch {
+    return '(not a URL)'
+  }
+}
+
 function str(v: unknown, name: string, max: number, re?: RegExp): string {
   if (typeof v !== 'string' || v.length === 0 || v.length > max || (re && !re.test(v))) {
     throw new OAuthError(400, 'invalid_request', `bad ${name}`)
@@ -279,7 +291,11 @@ export function createAuthHandler(deps: AuthDeps): (req: Request) => Promise<Res
   const db = () => deps.svc ?? asSvc()
 
   async function client(url: string, allowed: string[]): Promise<Cimd> {
-    if (!allowed.includes(url)) throw new OAuthError(400, 'invalid_client', 'this app is not allowed to connect')
+    if (!allowed.includes(url)) {
+      // A client_id is a public URL; logging it (no query, capped) is how a new client's id is learned (linus #16585).
+      log({ at: now(), route: 'start', refused_client: clientIdForLog(url) })
+      throw new OAuthError(400, 'invalid_client', 'this app is not allowed to connect')
+    }
     const path = `connector/clients/${await sha256hex(url)}`
     const cached = await db().get<{ doc?: unknown; fetched_at?: unknown }>(path)
     const cachedDoc = cached ? validCimd(cached.doc, url) : null
