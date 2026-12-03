@@ -8,7 +8,10 @@ import { join } from 'path';
 import { webcrypto } from 'crypto';
 import type { Db } from '../db.ts';
 import { DbError, asSvc, asUser, __configureForTests } from '../db.ts';
-import { callTool, toolsFor, TOOLS, sweepAudit, pushIdTime, CallCtx, MAX_ITEMS_PER_CALL } from '../tools/service.ts';
+import { callTool as realCallTool, toolsFor, TOOLS, sweepAudit, pushIdTime, CallCtx, MAX_ITEMS_PER_CALL } from '../tools/service.ts';
+
+/** The audit sweep is random (5 %) in production; tests pin it off unless they test it (ada #16525). */
+const callTool = (c: CallCtx, tool: unknown, args: unknown, o: { sweepChance?: number } = { sweepChance: 0 }) => realCallTool(c, tool, args, o);
 
 if (!(globalThis as any).crypto?.subtle) (globalThis as any).crypto = webcrypto;
 
