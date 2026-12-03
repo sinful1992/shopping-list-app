@@ -4,10 +4,14 @@ name: Connector staging
 # connector-mcp-staging + connector-auth-staging in the real Supabase project, and the consent page +
 # metadata to the Firebase Hosting preview channel "connector-staging". Production names, production
 # Hosting and the database rules are never touched here. Run by hand only:
-#   gh workflow run connector-staging.yml --ref t220-connector
+#   gh workflow run connector-staging.yml --ref t220-connector   (once this file is on the default branch)
+# Until then GitHub cannot dispatch it (404), so a push to t220-connector whose head commit message
+# contains "[connector-staging]" also runs it; any other push does not.
 
 on:
   workflow_dispatch:
+  push:
+    branches: [t220-connector]
 
 concurrency:
   group: connector-staging
@@ -19,7 +23,10 @@ permissions:
 jobs:
   staging:
     runs-on: ubuntu-latest
-    if: github.ref != 'refs/heads/master' && github.ref != 'refs/heads/main'
+    if: >-
+      github.ref != 'refs/heads/master' && github.ref != 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       contains(github.event.head_commit.message, '[connector-staging]'))
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
       SUPABASE_PROJECT_ID: cwpzfsfjrlxekghfyqub
