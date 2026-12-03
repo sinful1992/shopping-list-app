@@ -90,7 +90,7 @@ Facts from claude.com/docs/connectors/building/authentication.md (read 3 Dec 202
 
 | Requirement | Our value |
 |---|---|
-| Unauthenticated MCP call | `401` + `WWW-Authenticate: Bearer resource_metadata="https://<project>.web.app/.well-known/oauth-protected-resource", scope="lists:read lists:write"`. Claude ignores the header on a 200. |
+| Unauthenticated MCP call | `401` + `WWW-Authenticate: Bearer resource_metadata="https://<project>.web.app/.well-known/oauth-protected-resource", scope="lists:read lists:write offline_access"` (offline_access so a client that copies the hint still gets a refresh token). Claude ignores the header on a 200. |
 | Protected Resource Metadata (RFC 9728) | Static file on Hosting. `resource` = `https://<ref>.supabase.co/functions/v1/connector-mcp` exactly; `authorization_servers` = `["https://<project>.web.app"]` (only the first entry is used); `scopes_supported`; `bearer_methods_supported: ["header"]`. Served `application/json` with `Access-Control-Allow-Origin: *` (public metadata). |
 | AS metadata (RFC 8414) | Static file at `https://<project>.web.app/.well-known/oauth-authorization-server`. `issuer` = `https://<project>.web.app`, `authorization_endpoint` = `https://<project>.web.app/connect/` (§4.1), token/revocation endpoints under `https://<ref>.supabase.co/functions/v1/connector-auth/…`, `authorization_endpoint`, `token_endpoint`, `revocation_endpoint`, `response_types_supported: ["code"]`, `grant_types_supported: ["authorization_code","refresh_token"]`, `code_challenge_methods_supported: ["S256"]`, `token_endpoint_auth_methods_supported: ["none"]`, `client_id_metadata_document_supported: true`, `scopes_supported` incl. `offline_access`. **No `registration_endpoint`** (no DCR). |
 | Client identity | **CIMD only, allow-list.** `https://claude.ai/oauth/claude-code-client-metadata` (Claude Code, loopback `http://localhost/callback` and `http://127.0.0.1/callback`, port ignored) and claude.ai's own CIMD URL, which the docs don't name. We read it from the first real request on **staging** and pin it then. An unknown client_id gets an error page and **no redirect**. If claude.ai turns out to need DCR, adding it is a contract change, with DCR limited to the exact redirect allow-list. |
@@ -153,8 +153,9 @@ request.
   a Supabase secret), in the **svc-only** `connector/refresh/<gid>`, never in the user-readable grant. Every refresh
   rotates it. Reuse of an already-rotated token **outside a 30 s grace window** revokes the whole grant (theft
   signal). Inside the window (Claude's concurrent proactive and on-401 refreshes), it returns the same successor
-  instead of minting a third. To do that, the successor is kept AES-256-GCM encrypted (key derived from the
-  pepper) for those 30 s only, then deleted, so at rest there is never a usable refresh token. Idle expiry 30 days,
+  instead of minting a third. To do that, the successor is **derived**, not stored: `HMAC(pepper, 'next' ‖ old
+  token)`, so only a caller holding the old token can recompute it, and at rest there is never a usable refresh token,
+  not even for those 30 s (ada #16547). Idle expiry 30 days,
   absolute expiry 180 days, then the user signs in again.
 - **Single use over REST.** RTDB REST has no transactions, so every consume-once or counter update (pending
   request, code, refresh rotation, rate counters) is a **conditional write**: read with `X-Firebase-ETag: true`,
@@ -262,7 +263,7 @@ connector/
   pending/<rid>            svc only
   codes/<hash>             svc only
   grants/<uid>/<gid>       svc writes; user <uid> reads; user may delete (newData null), never write
-  refresh/<gid>            svc only (token hashes, encrypted successor for 30 s)
+  refresh/<gid>            svc only (token hashes; the in-grace successor is derived, never stored)
   made/<uid>/<listId>      svc writes; user may read
   audit/<uid>/<id>         svc appends; user reads
   rate/<bucket>            svc only

@@ -53,7 +53,9 @@ const auth = createAuthHandler({
   fetchCimd: (_url: string) => { cimdFetches++; return Promise.reject(new Error('e2e: CIMD must come from the cache')) },
   now,
 })
-const mcp = createHandler({ verify: verifyAccessToken, resourceMetadataUrl: `${ISSUER}/.well-known/oauth-protected-resource`, sweepChance: 0 })
+const mcp = createHandler({ verify: verifyAccessToken, resourceMetadataUrl: `${ISSUER}/.well-known/oauth-protected-resource`, sweepChance: 0, now })
+// Both functions share the test clock: the grace-window step moves it 31 s ahead, and a real-time MCP side would
+// then see tokens issued >30 s in the future (passed on slow runs only).
 const fetcher = (req: Request) => req.url.startsWith(AUTH_URL) ? auth(req) : mcp(req)
 const call = mcpClient(fetcher, MCP_URL)
 const origin = { Origin: CONSENT_ORIGIN }

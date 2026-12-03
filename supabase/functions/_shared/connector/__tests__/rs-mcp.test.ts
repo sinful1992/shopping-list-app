@@ -147,7 +147,7 @@ describe('token and grant (RS-T3*, RS-T15a)', () => {
   it('no token → 401 with resource_metadata and scope, no error attribute', async () => {
     const res = await setup().handle(post(rpc('tools/list'), {}));
     expect(res.status).toBe(401);
-    expect(chal(res)).toBe(`Bearer resource_metadata="${PRM}", scope="lists:read lists:write"`);
+    expect(chal(res)).toBe(`Bearer resource_metadata="${PRM}", scope="lists:read lists:write offline_access"`);
   });
 
   it.each([['Basic abc'], ['Bearer'], ['Bearer '], ['Bearer a b'], [`Bearer ${TOKEN}"x`], ['bearer' + ' ' + TOKEN + ' extra']])(

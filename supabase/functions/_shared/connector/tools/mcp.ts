@@ -70,7 +70,8 @@ export function createHandler(deps: McpDeps): (req: Request) => Promise<Response
   const now = deps.now ?? Date.now
   const rate = deps.rate ?? rateLimit
   const log = deps.log ?? ((l: Record<string, unknown>) => console.log(JSON.stringify(l)))
-  const scopeHint = 'lists:read lists:write'
+  // offline_access too: a client that copies the hint must still get a refresh token (ada #16547)
+  const scopeHint = 'lists:read lists:write offline_access'
   const challenge = (error?: string, extraScope?: string) =>
     `Bearer resource_metadata="${deps.resourceMetadataUrl}", scope="${extraScope ?? scopeHint}"${error ? `, error="${error}"` : ''}`
   const unauthorized = (error?: string) =>
