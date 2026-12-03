@@ -6,15 +6,17 @@
 // Run via `npm run test:rules`, which wraps this in `firebase emulators:exec`.
 module.exports = {
   testEnvironment: 'node',
-  testMatch: ['<rootDir>/__tests__/rules/**/*.test.js'],
+  testMatch: ['<rootDir>/__tests__/rules/**/*.test.{js,ts}'],
   // The root babel.config.js is the React Native preset (react-compiler,
   // worklets, dotenv). None of it applies here, so compile for Node only.
   transform: {
-    '^.+\\.js$': [
+    // .ts: the task 219 test imports mcp/src/shapes.ts itself, so the rules
+    // see exactly what the connector writes.
+    '^.+\\.[jt]s$': [
       'babel-jest',
       {
         configFile: false,
-        presets: [['@babel/preset-env', { targets: { node: 'current' } }]],
+        presets: [['@babel/preset-env', { targets: { node: 'current' } }], '@babel/preset-typescript'],
       },
     ],
   },
