@@ -1,6 +1,6 @@
 # Claude connector for every user: design (task 220)
 
-Status: **draft v2 for review** (linus wrote it; ada reviewed v1 #16488; USER approves before any code). v2: Supabase hosting (USER #16485) and ada's 7 review points.
+Status: **draft v3 for review** (v3: revocation + key rotation, USER #16500) (linus wrote it; ada reviewed v1 #16488; USER approves before any code). v2: Supabase hosting (USER #16485) and ada's 7 review points.
 Threats and their tests: [THREAT-MODEL.md](THREAT-MODEL.md).
 
 ## 1. Goal
@@ -162,19 +162,45 @@ request.
 - **Authorization codes and pending requests** are stored under their hash, single use, with short TTLs, and are
   swept on read.
 
-### 4.3 Grants and revocation
+### 4.3 Grants and revoking permissions (USER #16500)
 
 `connector/grants/<uid>/<gid>`: `{client_id, client_name, scopes, created_at, last_used_at}`, display fields and
 scopes only. **One grant per consent** (two Claude accounts, or claude.ai plus a second device, each get their own),
 at most 5 per user; a 6th consent revokes the oldest. Token material lives in svc-only `connector/refresh/<gid>`.
 
-- **Disconnect in the app** (Connected apps screen): deletes the grant. The rules let the user delete (not write)
-  their own grant. The next MCP call fails at once (401, because the grant is read on every call), and the next
-  refresh fails with `invalid_grant` (the AS also checks the grant exists). Claude then asks the user to reconnect.
-- **Disconnect in Claude:** Claude's docs describe no revocation call to the server, so Claude simply deletes its
-  copy of the tokens. Nobody else holds them, so the grant goes unused and expires 30 days after its last use. The
-  grant still shows in Connected apps (with "last used") until then, and the user can remove it there.
-- `POST AS/revoke` (RFC 7009) also exists, for clients that do call it, and revokes the whole grant.
+Every way to take permissions away, and how fast each one works. The grant is read on every MCP call and every
+refresh, so each of these takes effect on Claude's **next call**:
+
+| Who | Action | Effect | Test |
+|---|---|---|---|
+| User, in the app | **Remove one permission** (untick e.g. "add items" on the Connected apps screen) | The app calls `AS/grant-scopes` with the user's ID token. It can **only remove** scopes; adding one needs a fresh consent from Claude. The next call that needs the removed scope gets `insufficient_scope`, and `tools/list` stops showing those tools. | AS-T15c, RS-T15d |
+| User, in the app | **Disconnect** one connection | Deletes the grant (the rules let the user delete, never write, their own grant) and the AS removes its refresh record. Next call → 401; next refresh → `invalid_grant`; Claude asks the user to reconnect. | RS-T15a, APP-T15c |
+| User, in the app | **Disconnect all** | Deletes every grant of that uid. | APP-T15e |
+| User, in Claude | Disconnect / remove the connector | Claude deletes its copy of the tokens. Claude's docs describe no revoke call to the server, so the grant goes dormant and expires 30 days after its last use. It still shows in Connected apps ("last used …") until then and can be removed there. If a client does call `AS/revoke` (RFC 7009), the grant is deleted at once. | AS-T15b |
+| User | **Deletes their app account** | The app's existing delete-account flow also deletes `connector/grants/<uid>`, `made/<uid>` and `audit/<uid>`. Any leftover grant fails anyway: the user is no longer in a family, so the rules refuse. | APP-T15f, RS-T16a |
+| User | Leaves or is removed from the family | Nothing to do: the rules refuse family data on the next call, and the tools say "you are not in a family". | RS-T16a |
+| User | Changes their app password | Grants stay (the password isn't part of them). The consent screen and the app say so, and point to Disconnect. | — |
+| USER (admin) | **Revoke one user** | Script `scripts/connector-admin.mjs revoke-user <uid>` deletes that uid's grants and refresh records. | OPS-T15g |
+| USER (admin) | **Kill switch: revoke everyone** | `connector-admin.mjs revoke-all` deletes `connector/grants` and `connector/refresh`. Every token dies on its next call, and everyone reconnects. | OPS-T15h |
+| USER (admin) | **Turn the connector off** | Delete the two Supabase functions (DESIGN §12). The app's other functions are untouched. | — |
+
+### 4.4 Changing keys (rotation) (USER #16500)
+
+Every key the connector holds can be changed without downtime, both on a schedule and in an emergency. The steps
+for each are in `docs/connector/RUNBOOK.md`, and a script generates every new key (`scripts/connector-keys.mjs`).
+New keys reach Supabase only through GitHub secrets and CI, never through the room, a chat or a file in the repo.
+
+| Key | What it does | Scheduled change | Emergency (suspected leak) | Effect on users |
+|---|---|---|---|---|
+| `CONNECTOR_SIGNING_JWK` (access-token signing key) | Signs the 10-minute access tokens | Every 90 days: add the new key first in the list (it signs), keep the old one as verify-only for 15 min, then remove it | Replace it outright: old tokens fail at once, and Claude refreshes silently | None (scheduled); a silent refresh (emergency) |
+| `CONNECTOR_TOKEN_PEPPER` (refresh-token hashing key) | Turns refresh tokens into stored hashes | Two-slot: new pepper hashes new tokens, old pepper still checks existing ones until every token has rotated (≤30 days), then remove it | Replace it **and** revoke all grants | None (scheduled); everyone reconnects once (emergency) |
+| `CONNECTOR_DB_SERVICE_ACCOUNT` (the narrow database key) | Lets the functions read/write the database as each user | Every 90 days: USER creates a second key for the same service account in Google Cloud, updates the GitHub secret, CI re-sets it, a live check passes, then USER deletes the old key | Same, but delete the old key first (a minute of downtime) | None |
+| `FIREBASE_SERVICE_ACCOUNT` (existing full-power key, used by the app's notification functions, not by the connector) | Out of scope for the connector, but it sits beside it | Recommended: rotate it the same way, and later narrow it too | Same | None |
+| Firebase web API key (in the app and the consent page) | Public by design; it only identifies the project, and access is guarded by the rules + sign-in | Not a secret. Keep the browser key restricted to the web.app/firebaseapp.com referrers | — | — |
+
+Tests: AS-T19a (signing-key overlap), AS-T19b (two-slot pepper: an old-pepper token refreshes during the overlap and
+fails after removal), OPS-T19c (a rotation dry-run on staging for each key, recorded in RUNBOOK.md). A reminder for
+the 90-day rotations goes into the existing monitoring (Sentinel-style Discord post) once live.
 
 
 ## 5. Scopes and tools
@@ -247,8 +273,10 @@ rules (§3).
 
 ## 10. App (ada)
 
-Settings → **Connected apps**: one row per grant (client name, permissions, connected / last used dates),
-**Disconnect** (with a confirm), and **Activity** (the audit entries). It reads `connector/grants/<uid>` and
+Settings → **Connected apps**: one row per grant (client name, permissions, connected / last used dates), a tick
+box per permission that can only be **unticked** (calls `AS/grant-scopes`), **Disconnect** and **Disconnect all**
+(each with a confirm), and **Activity** (the audit entries). The existing delete-account flow also deletes the
+user's `connector/` records (§4.3). It reads `connector/grants/<uid>` and
 `connector/audit/<uid>` directly through the existing Firebase client. It needs an app release (dev → CI build →
 USER phone). Disconnect from Claude and the 30-day expiry work without it.
 
@@ -293,6 +321,7 @@ question.
 
 ## 14. Open questions for USER
 
+0. Revoking permissions and changing keys are part of the plan (USER #16500): §4.3, §4.4.
 1. ~~Hosting~~: Supabase + Firebase Hosting, free (USER #16485, #16487).
 2. Approve this design and threat model.
 3. Staging S1 or S2 (asked after 2).
