@@ -54,3 +54,9 @@ local process on a Claude Code user's machine. H. Someone who compromised our se
   storage. The user can remove the grant in the app.
 - An app user who grants `lists:write` lets Claude add items that every family member sees. That is the
   intended feature; the audit log shows who did it.
+- The 5-grants-per-user cap is read-then-write: two consents finishing at the same moment can leave 6 grants
+  (ada #16550). Each extra grant is still a real consent by that user, scoped and revocable; the next consent
+  trims back to 5.
+- Activity-log entries written by connector-auth (connect, permissions, disconnect, revocations) are trimmed to
+  1,000 / 90 days by the resource server's sweep, so a user who only connects and never calls a tool keeps them
+  until their next tool call. They hold no item contents.
