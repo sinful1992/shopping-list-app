@@ -20,8 +20,11 @@ const statusOf = (l: RawList) => (typeof l.status === 'string' && l.status ? l.s
  * What makes two items "the same" for the duplicate skip: name plus pack size, so Milk 500g and Milk 1L are
  * two items while an identical retry is still skipped (Codex review on PR #78).
  */
-const identity = (i: { name?: unknown; measurementValue?: unknown; measurementUnit?: unknown }) =>
-  `${norm(i.name)}|${typeof i.measurementValue === 'number' && typeof i.measurementUnit === 'string' ? `${i.measurementValue}${i.measurementUnit.toLowerCase()}` : ''}`;
+const identity = (i: { name?: unknown; measurementValue?: unknown; measurementUnit?: unknown }) => {
+  const v = i.measurementValue === null || i.measurementValue === '' ? NaN : Number(i.measurementValue);
+  const size = Number.isFinite(v) && typeof i.measurementUnit === 'string' ? `${v}${i.measurementUnit.toLowerCase()}` : '';
+  return `${norm(i.name)}|${size}`;
+};
 
 const norm = (s: unknown) => String(s ?? '').normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
 

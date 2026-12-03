@@ -115,3 +115,14 @@ describe('duplicate identity = name + pack size (Codex P2 on PR #78)', () => {
     expect(r.added).toBe(2);
   });
 });
+
+describe('identity reads a size stored as a numeric string (ada #16445)', () => {
+  it('existing Milk with measurementValue "2" + L blocks Milk 2L', async () => {
+    const tree = familyTree();
+    (tree.familyGroups.G1.items as any).I5 = { id: 'I5', listId: 'L1', name: 'Soy Milk', checked: false, measurementValue: '2', measurementUnit: 'L', createdBy: 'mum' };
+    const { svc } = setup(tree);
+    const r = await svc.addItems('L1', [{ name: 'Soy Milk', unit: '2L' }, { name: 'Soy Milk', unit: '1L' }]);
+    expect(r.added).toBe(1);
+    expect(r.skipped).toEqual([{ name: 'Soy Milk', reason: 'duplicate' }]);
+  });
+});
