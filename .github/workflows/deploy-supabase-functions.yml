@@ -62,6 +62,7 @@ jobs:
           JWK: ${{ secrets.CONNECTOR_SIGNING_JWK }}
           PEPPER: ${{ secrets.CONNECTOR_TOKEN_PEPPER }}
           FB_PROJECT: ${{ secrets.FIREBASE_PROJECT_ID }}
+          DB_URL: ${{ secrets.FIREBASE_DATABASE_URL }}
         run: |
           if [ -z "$JWK" ] && [ -z "$PEPPER" ]; then
             echo "ship=false" >> "$GITHUB_OUTPUT"; echo "connector production keys not set: skipped"; exit 0
@@ -69,6 +70,8 @@ jobs:
           for v in DB_SA JWK PEPPER FB_PROJECT; do
             [ -n "${!v}" ] || { echo "::error::connector secret missing: $v"; exit 1; }
           done
+          # The key must mint a token and read the database before anything ships (prints codes only).
+          node scripts/connector-db-check.mjs
           echo "ship=true" >> "$GITHUB_OUTPUT"
 
       - name: Claude connector - secrets (never echoed)
@@ -87,6 +90,8 @@ jobs:
           clients=${CLIENTS:-'["https://claude.ai/oauth/claude-code-client-metadata"]'}
           echo "$clients" | jq -e 'type == "array" and length > 0 and all(.[]; type == "string" and startswith("https://"))' >/dev/null \
             || { echo "::error::CONNECTOR_CLIENTS is not a JSON array of https URLs"; exit 1; }
+          # One line: a pretty-printed key reached Supabase broken in staging (500 on every call, task 220).
+          DB_SA=$(printf '%s' "$DB_SA" | jq -c .) || { echo "::error::CONNECTOR_DB_SERVICE_ACCOUNT_JSON is not JSON"; exit 1; }
           # Bash-quoted arguments: no dotenv parsing of the JSON values; output discarded (it lists names only).
           supabase secrets set --project-ref "$SUPABASE_PROJECT_ID" \
             "CONNECTOR_DB_SERVICE_ACCOUNT=$DB_SA" \
