@@ -6,7 +6,7 @@ module.exports = [
   // Don't lint build output or the Claude worktree copies (the latter crashed
   // eslint by feeding it a duplicate tree).
   {
-    ignores: ['.claude/**', 'android/**', 'ios/**', 'coverage/**', 'vendor/**'],
+    ignores: ['.claude/**', 'android/**', 'ios/**', 'coverage/**', 'vendor/**', 'mcp/**'],
   },
   ...reactNativeConfig,
   {
