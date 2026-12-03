@@ -8,6 +8,9 @@
 //
 //   node scripts/sync-connector.mjs          write the copies
 //   node scripts/sync-connector.mjs --check  exit 1 if any copy differs or is missing (also extra stale files)
+//   node scripts/sync-connector.mjs --render-hosting <project> <issuer> <mcp-url>
+//        fill the __PROJECT__/__ISSUER__/__MCP_URL__ placeholders in hosting/.well-known/* and firebase.json
+//        in place (CI checkouts only, before a Hosting deploy); exit 1 if any placeholder is left
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -69,7 +72,33 @@ export function staleFiles(want) {
   return stale;
 }
 
+export const HOSTING_TEMPLATES = ['hosting/.well-known/oauth-protected-resource', 'hosting/.well-known/oauth-authorization-server', 'firebase.json'];
+
+/** Pure: the template text with the three placeholders filled. Throws on a bad value or a leftover placeholder. */
+export function renderTemplate(text, { project, issuer, mcpUrl }) {
+  if (!/^[a-z0-9-]{4,40}$/.test(project)) throw new Error('bad project id');
+  for (const [n, u] of [['issuer', issuer], ['mcp-url', mcpUrl]]) {
+    let p;
+    try { p = new URL(u); } catch { throw new Error(`bad ${n}`); }
+    if (p.protocol !== 'https:' || p.search || p.hash || u.endsWith('/') || /["\\\s]/.test(u)) throw new Error(`bad ${n}`);
+  }
+  const out = text.split('__PROJECT__').join(project).split('__ISSUER__').join(issuer).split('__MCP_URL__').join(mcpUrl);
+  if (/__[A-Z_]+__/.test(out)) throw new Error('placeholder left');
+  return out;
+}
+
+function renderHosting(args) {
+  const [project, issuer, mcpUrl] = args;
+  for (const rel of HOSTING_TEMPLATES) {
+    const p = join(root, rel);
+    if (!existsSync(p)) { console.error(`missing ${rel}`); process.exit(1); }
+    writeFileSync(p, renderTemplate(readFileSync(p, 'utf8'), { project, issuer, mcpUrl }));
+  }
+}
+
 function main() {
+  const ri = process.argv.indexOf('--render-hosting');
+  if (ri > 0) return renderHosting(process.argv.slice(ri + 1, ri + 4));
   const check = process.argv.includes('--check');
   const want = expectedFiles();
   const bad = [];
