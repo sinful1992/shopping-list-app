@@ -1,6 +1,6 @@
 import {
   CATEGORIES, ShapeError, newId, buildList, buildItem, deleteListPatch, parseSize,
-  sectionToCategory, isSectionLine, parseShoppingLine, parseShoppingText, MAX_NAME, MAX_QTY,
+  sectionToCategory, isSectionLine, parseShoppingLine, parseShoppingText, MAX_NAME, MAX_QTY, stripRetailer,
 } from '../shapes';
 
 import { readFileSync } from 'node:fs';
@@ -272,7 +272,8 @@ describe('round trip through the app mappers', () => {
         unitQty: Number(input.quantity), price: input.price, category: input.category,
         measurementValue: fb.measurementValue, measurementUnit: fb.measurementUnit, quantity: null,
       });
-      expect(app.name.startsWith(input.name)).toBe(true);
+      expect(app.name.startsWith(stripRetailer(input.name))).toBe(true);
+      expect(app.name).not.toMatch(/^Tesco/);
     });
   });
 
@@ -300,5 +301,24 @@ describe('linus review #16389 break cases', () => {
     const it = parseShoppingLine('[ ] 100 x Eggs £10')!;
     expect(it).toMatchObject({ name: 'Eggs', quantity: 100 });
     expect(() => buildItem(it, 'L1', UID, 1, NOW)).toThrow('1 to 99');
+  });
+});
+
+describe('store name left out of item names (USER #16428)', () => {
+  it.each([
+    ['Tesco Carrots', 'Carrots'], ['TESCO Beef Mince 20% Fat', 'Beef Mince 20% Fat'], ["Sainsbury's Milk", 'Milk'],
+    ['Tesco - Bread', 'Bread'], ['Co-op Eggs', 'Eggs'], ['M&S Chicken', 'Chicken'], ['Essential Waitrose Rice', 'Rice'],
+    ['Tesco', 'Tesco'], ['Tescos', 'Tescos'], ['Lee Kum Kee Hoisin Sauce', 'Lee Kum Kee Hoisin Sauce'],
+    ['Saxa Table Salt', 'Saxa Table Salt'], ['Spartan Apples', 'Spartan Apples'], ['Milk Tesco', 'Milk Tesco'],
+    ['Aldiana Pasta', 'Aldiana Pasta'], ['JS Bread', 'JS Bread'], ['Cp Rolls', 'Cp Rolls'],
+  ])('%p → %p', (inp, out) => { expect(stripRetailer(inp)).toBe(out); });
+  it('buildItem applies it, before the note', () => {
+    expect(buildItem({ name: 'Tesco Mayonnaise', note: 'skip if you have it' }, 'L1', UID, 1, NOW).name).toBe('Mayonnaise (skip if you have it)');
+  });
+  it('the 45 Tesco items: no name starts with Tesco, brands kept', () => {
+    const names = parseShoppingText(TESCO).map(i => buildItem(i, 'L1', UID, 1, NOW).name);
+    expect(names.filter(n => /^tesco/i.test(n))).toEqual([]);
+    expect(names).toEqual(expect.arrayContaining(['Chicken Stock Cubes 10 Pack', 'Lee Kum Kee Hoisin Sauce', 'Saxa Table Salt Mini Pot (skip if you have it)', 'Granulated Sugar (skip if you have it)']));
+    expect(new Set(names).size).toBe(45);
   });
 });

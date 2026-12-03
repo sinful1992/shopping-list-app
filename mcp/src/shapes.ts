@@ -58,6 +58,34 @@ export class ShapeError extends Error {
   constructor(message: string) { super(message); this.name = 'ShapeError'; }
 }
 
+// A leading store name ("Tesco Carrots", "Sainsbury's Milk"): the list is for a shop already, so the item is
+// just "Carrots" (USER #16428). Same words as the app's src/utils/stripRetailer.ts, minus the till-only
+// abbreviations (js, cp, morr) that would eat real typed names. Brands stay ("Lee Kum Kee", "Saxa").
+const RETAILER_PREFIX = new RegExp(
+  '^\\s*(?:' +
+    [
+      'essential\\s+waitrose',
+      'marks\\s*(?:&|and)\\s*spencer',
+      'm\\s*&\\s*s',
+      'sainsbury[\'’]?s?',
+      'tesco[\'’]?s?',
+      'co-operative',
+      'co[\\s-]?op',
+      'one\\s+stop',
+      'asda', 'aldi', 'lidl', 'morrisons', 'waitrose', 'iceland',
+      'spar', 'nisa', 'costco', 'booths', 'budgens', 'londis',
+    ].join('|') +
+    ")(?:['’]s)?(?![a-z0-9&\\u00C0-\\u024F])[\\s\\-–:,.]*",
+  'i',
+);
+
+/** The name without a leading store name; a name that is only a store name is kept as it is. */
+export function stripRetailer(name: string): string {
+  const trimmed = name.trim();
+  const rest = trimmed.replace(RETAILER_PREFIX, '').trim();
+  return rest.length > 0 ? rest : trimmed;
+}
+
 export function newId(): string {
   return randomUUID();
 }
@@ -137,7 +165,7 @@ function parseQuantity(q: ItemInput['quantity']): number {
 export function buildItem(input: ItemInput, listId: string, uid: string, sortOrder: number, now: number,
                           id: string = newId()): FbItem {
   if (!input || typeof input !== 'object') throw new ShapeError('item must be an object');
-  let name = cleanText(input.name, 'item name', MAX_NAME);
+  let name = stripRetailer(cleanText(input.name, 'item name', MAX_NAME));
   const unitQty = parseQuantity(input.quantity);
 
   let measurementValue: number | null = null;
