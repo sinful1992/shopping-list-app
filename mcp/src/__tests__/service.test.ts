@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { FirebaseClient } from '../firebase';
-import { isSectionHeading, MAX_ITEMS_PER_CALL, ShoppingService } from '../service';
+import { MAX_ITEMS_PER_CALL, ShoppingService } from '../service';
 import { CONFIG, FakeFirebase, familyTree } from './fakeFirebase';
 
 const TESCO = fs.readFileSync(path.join(__dirname, 'fixtures', 'tesco-218.txt'), 'utf8');
@@ -14,11 +14,6 @@ function setup(tree: any = familyTree()) {
 }
 
 const err = async (p: Promise<unknown>) => { try { await p; return null; } catch (e: any) { return { code: e.code, message: e.message, details: e.details }; } };
-
-describe('isSectionHeading', () => {
-  it.each(['MEAT', 'FRUIT & VEG', 'SAUCES, SPICES & BASICS (last for weeks)', '  FROZEN  '])('%s is a heading', (l) => expect(isSectionHeading(l)).toBe(true));
-  it.each(['', 'Tesco shop — 7 dinners', '[ ] MILK £1', 'AB', 'BREAD £1', '123'])('%j is not', (l) => expect(isSectionHeading(l)).toBe(false));
-});
 
 describe('context', () => {
   it('reads the group from the bot user; no family → not_a_member', async () => {
@@ -210,7 +205,29 @@ describe('addItems', () => {
     const { svc } = setup();
     const r = await svc.addItems('L1', [{ name: '' }, { name: 'y'.repeat(201) }, { name: 5 as any }, null as any, { name: 'ok' }]);
     expect(r.added).toBe(1);
-    expect(r.skipped.map((s) => s.reason)).toEqual(['empty name', 'name over 200 characters', 'empty name', 'empty name']);
+    expect(r.skipped.map((s) => s.reason)).toEqual(['empty name', 'item name is longer than 100 characters', 'empty name', 'empty name']);
+  });
+  it('bad quantity, unknown category, bad price: that item is skipped with the shapes reason, the rest are added', async () => {
+    const { svc, g1 } = setup();
+    const r = await svc.addItems('L1', [
+      { name: 'a', quantity: 0 }, { name: 'b', quantity: 2.5 }, { name: 'c', category: 'Produce' },
+      { name: 'd', price: -1 }, { name: 'e', quantity: 3, unit: '500g', category: 'vegetables', price: 0.5 },
+    ]);
+    expect(r.added).toBe(1);
+    expect(r.skipped.map((x) => x.name)).toEqual(['a', 'b', 'c', 'd']);
+    expect(r.skipped[2].reason).toContain('unknown category');
+    expect(g1().items[r.items[0].id]).toMatchObject({ name: 'e', unitQty: 3, measurementValue: 500, measurementUnit: 'g', category: 'Vegetables', price: 0.5 });
+  });
+  it('an unexpected (non-shape) error from buildItem is not swallowed', async () => {
+    const shapes = require('../shapes');
+    const spy = jest.spyOn(shapes, 'buildItem').mockImplementation(() => { throw new Error('bug'); });
+    const { svc } = setup();
+    await expect(svc.addItems('L1', [{ name: 'x' }])).rejects.toThrow('bug');
+    spy.mockRestore();
+  });
+  it('a list name that is only invisible characters is invalid_input from shapes', async () => {
+    const { svc } = setup();
+    expect(await err(svc.createList('\u200b\u200b'))).toMatchObject({ code: 'invalid_input' });
   });
   it('refuses empty, non-array and over-limit item lists', async () => {
     const { svc } = setup();
@@ -269,9 +286,9 @@ describe('add_shopping_text with the task 218 Tesco list', () => {
   });
   it('reports bracket lines it cannot parse, ignores prose', async () => {
     const { svc } = setup();
-    const r = await svc.addShoppingText('L1', 'Intro text\nMEAT\n[ ] 2 x Tesco Thing 500g  £2.00\n[ ] broken line\n');
+    const r = await svc.addShoppingText('L1', 'Intro text\nMEAT\n[ ] 2 x Tesco Thing 500g  £2.00\n[ ] £2.00\n');
     expect(r.added).toBe(1);
-    expect(r.skipped).toEqual([{ name: '[ ] broken line', reason: 'could not parse' }]);
+    expect(r.skipped).toEqual([{ name: '[ ] £2.00', reason: 'could not parse' }]);
   });
   it('refuses empty text, text with no items, huge text', async () => {
     const { svc } = setup();

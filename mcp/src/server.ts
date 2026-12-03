@@ -22,10 +22,10 @@ const listRef = z.string().min(1).max(200).describe('List id, or its exact name 
 
 const itemSchema = z.object({
   name: z.string().describe('Item name as it should appear in the app, e.g. "Tesco Carrots 1kg"'),
-  quantity: z.union([z.number(), z.string()]).nullable().optional().describe('How many (packs/pieces), e.g. 2'),
+  quantity: z.union([z.number(), z.string()]).nullable().optional().describe('How many packs or pieces: a whole number 1-99 (default 1)'),
   unit: z.string().nullable().optional().describe('Pack size like "500g" or "1L"; other units are added to the name'),
   note: z.string().nullable().optional().describe('Short note, shown in brackets after the name'),
-  category: z.string().nullable().optional().describe('App category, e.g. Meat, Vegetables, Dairy, Frozen, Bakery'),
+  category: z.string().nullable().optional().describe('One of the app categories (e.g. Meat, Fish, Vegetables, Fruit, Dairy, Frozen, Bakery, Tins & Packets, Cooking & Condiments), or omit'),
   price: z.number().nullable().optional().describe('Price per pack in pounds'),
 });
 

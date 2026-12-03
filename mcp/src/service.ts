@@ -4,7 +4,6 @@ import * as shapes from './shapes';
 
 export const MAX_ITEMS_PER_CALL = 200;
 export const MAX_NAME = 100;
-export const MAX_ITEM_NAME = 200;
 export const MAX_TEXT = 100_000;
 
 type Db = Pick<FirebaseClient, 'get' | 'patch' | 'getUid'>;
@@ -18,14 +17,6 @@ interface RawItem { id?: string; name?: unknown; quantity?: unknown; unitQty?: u
 const statusOf = (l: RawList) => (typeof l.status === 'string' && l.status ? l.status : 'active');
 
 const norm = (s: unknown) => String(s ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
-
-/** A line with no item marker whose letters are all capitals is a section heading ("MEAT", "FRUIT & VEG"). */
-export function isSectionHeading(line: string): boolean {
-  const t = line.trim();
-  if (!t || t.includes('[') || t.includes('£')) return false;
-  const letters = t.replace(/\(.*?\)/g, '').replace(/[^A-Za-z]/g, '');
-  return letters.length >= 3 && letters === letters.toUpperCase();
-}
 
 export class ShoppingService {
   private ctx: { uid: string; groupId: string } | null = null;
@@ -126,7 +117,13 @@ export class ShoppingService {
     const { uid, groupId } = await this.context();
     const clash = (await this.rawLists(groupId)).find((l) => statusOf(l) === 'active' && norm(l.name) === norm(clean));
     if (clash) throw new ToolError('invalid_input', `an active list is already called "${clean}"`, { id: clash.id });
-    const list = shapes.buildList(clean, uid, groupId, this.now());
+    let list: shapes.FbList;
+    try {
+      list = shapes.buildList(clean, uid, groupId, this.now());
+    } catch (e) {
+      if (e instanceof shapes.ShapeError) throw new ToolError('invalid_input', e.message);
+      throw e;
+    }
     await this.db.patch(['familyGroups', groupId], { [`lists/${list.id}`]: list });
     return { list: { id: list.id, name: list.name } };
   }
@@ -146,8 +143,14 @@ export class ShoppingService {
     for (const input of inputs) {
       const rawName = typeof input?.name === 'string' ? input.name.trim().replace(/\s+/g, ' ') : '';
       if (!rawName) { skipped.push({ name: String(input?.name ?? ''), reason: 'empty name' }); continue; }
-      if (rawName.length > MAX_ITEM_NAME) { skipped.push({ name: rawName.slice(0, 60) + '…', reason: `name over ${MAX_ITEM_NAME} characters` }); continue; }
-      const item = shapes.buildItem({ ...input, name: rawName }, list.id, uid, sort, now);
+      let item: shapes.FbItem;
+      try {
+        item = shapes.buildItem({ ...input, name: rawName }, list.id, uid, sort, now);
+      } catch (e) {
+        if (!(e instanceof shapes.ShapeError)) throw e;
+        skipped.push({ name: [...rawName].length > 60 ? [...rawName].slice(0, 60).join('') + '…' : rawName, reason: e.message });
+        continue;
+      }
       const key = norm(item.name);
       if (seen.has(key) || seen.has(norm(rawName))) { skipped.push({ name: item.name, reason: 'duplicate' }); continue; }
       seen.add(key);
@@ -178,7 +181,7 @@ export class ShoppingService {
       if (!line.trim()) continue;
       const item = shapes.parseShoppingLine(line, section);
       if (item) { items.push(item); continue; }
-      if (isSectionHeading(line)) { section = line.trim(); continue; }
+      if (shapes.isSectionLine(line)) { section = line.trim(); continue; }
       if (/^\s*\[/.test(line)) unparsed.push(line.trim().slice(0, 120));
     }
     return { items, unparsed };
