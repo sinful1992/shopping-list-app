@@ -45,11 +45,12 @@ const fb = <T extends object>(v: T): Record<string, unknown> => JSON.parse(JSON.
 
 /** The body the server PATCHes to familyGroups/<g>: a new list and its items, ids as keys. */
 function createPatch(group: string, name: string, inputs: ItemInput[], listId = 'L1') {
-  const { id, ...list } = buildList(name, BOT, group, NOW, listId);
-  const patch: Record<string, unknown> = { [`lists/${id}`]: fb(list) };
+  // The exact objects the server PATCHes, id field included (like the app's own createList/addItem).
+  const list = buildList(name, BOT, group, NOW, listId);
+  const patch: Record<string, unknown> = { [`lists/${list.id}`]: fb(list) };
   inputs.forEach((input, n) => {
-    const { id: itemId, ...item } = buildItem(input, id, BOT, n, NOW, `${listId}-I${n}`);
-    patch[`items/${itemId}`] = fb(item);
+    const item = buildItem(input, list.id, BOT, n, NOW, `${listId}-I${n}`);
+    patch[`items/${item.id}`] = fb(item);
   });
   return patch;
 }
@@ -67,9 +68,8 @@ describe('the bot in its own family group', () => {
   });
 
   it('creates the whole Tesco list (list + 45 items) in one multi-path PATCH', async () => {
-    // The task 218 list lives once, as the TESCO text in shapes.test.ts.
     const TESCO = parseShoppingText(require('fs').readFileSync(
-      require('path').join(__dirname, '..', '..', 'mcp', 'src', '__tests__', 'shapes.test.ts'), 'utf8'));
+      require('path').join(__dirname, '..', '..', 'mcp', 'src', '__tests__', 'fixtures', 'tesco-218.txt'), 'utf8'));
     expect(TESCO).toHaveLength(45);
     await assertSucceeds(update(ref(bot(), `/familyGroups/${G}`), createPatch(G, 'Tesco week 3 Dec', TESCO)));
     const items = (await get(ref(bot(), `/familyGroups/${G}/items`))).val();
@@ -78,8 +78,8 @@ describe('the bot in its own family group', () => {
   });
 
   it('adds items to a list the owner made', async () => {
-    const { id, ...item } = buildItem({ name: 'Milk', quantity: 2, unit: '2L' }, 'FL1', BOT, 9, NOW, 'X1');
-    await assertSucceeds(update(ref(bot(), `/familyGroups/${G}`), { [`items/${id}`]: fb(item) }));
+    const item = buildItem({ name: 'Milk', quantity: 2, unit: '2L' }, 'FL1', BOT, 9, NOW, 'X1');
+    await assertSucceeds(update(ref(bot(), `/familyGroups/${G}`), { [`items/${item.id}`]: fb(item) }));
   });
 
   it('the same PATCH again (a retry) is accepted and does not double anything', async () => {
