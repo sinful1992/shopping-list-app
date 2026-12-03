@@ -14,6 +14,9 @@ interface RawItem { id?: string; name?: unknown; quantity?: unknown; unitQty?: u
   category?: unknown; price?: unknown; sortOrder?: unknown; measurementValue?: unknown; measurementUnit?: unknown;
   listId?: unknown }
 
+/** Lists written before status existed have none; the app treats them as active. */
+const statusOf = (l: RawList) => (typeof l.status === 'string' && l.status ? l.status : 'active');
+
 const norm = (s: unknown) => String(s ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 
 /** A line with no item marker whose letters are all capitals is a section heading ("MEAT", "FRUIT & VEG"). */
@@ -62,16 +65,16 @@ export class ShoppingService {
   private resolve(ref: string, lists: Array<RawList & { id: string }>): RawList & { id: string } {
     const r = String(ref ?? '').trim();
     if (!r) throw new ToolError('invalid_input', 'list is required (an id or the exact name)');
-    const live = lists.filter((l) => l.status !== 'deleted');
+    const live = lists.filter((l) => statusOf(l) !== 'deleted');
     const byId = live.find((l) => l.id === r);
     if (byId) return byId;
     const byName = live.filter((l) => norm(l.name) === norm(r));
     if (byName.length === 1) return byName[0];
     if (byName.length > 1) {
-      const active = byName.filter((l) => l.status === 'active');
+      const active = byName.filter((l) => statusOf(l) === 'active');
       if (active.length === 1) return active[0];
       throw new ToolError('invalid_input', `more than one list is called "${r}"; pass its id`,
-        { candidates: byName.map((l) => ({ id: l.id, status: l.status, createdAt: l.createdAt })) });
+        { candidates: byName.map((l) => ({ id: l.id, status: statusOf(l), createdAt: l.createdAt })) });
     }
     throw new ToolError('not_found', `no list "${r}" in this family`);
   }
@@ -86,14 +89,14 @@ export class ShoppingService {
       groupName = null;
     }
     const lists = (await this.rawLists(groupId))
-      .filter((l) => l.status !== 'deleted')
-      .filter((l) => opts.include_completed || l.status !== 'completed')
+      .filter((l) => statusOf(l) !== 'deleted')
+      .filter((l) => opts.include_completed || statusOf(l) !== 'completed')
       .filter((l) => opts.include_archived || l.archived !== true)
       .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
     const out = await Promise.all(lists.map(async (l) => {
-      const items = l.status === 'active' ? await this.rawItems(groupId, l.id) : null;
+      const items = statusOf(l) === 'active' ? await this.rawItems(groupId, l.id) : null;
       return {
-        id: l.id, name: String(l.name ?? ''), status: String(l.status ?? 'active'),
+        id: l.id, name: String(l.name ?? ''), status: statusOf(l),
         createdAt: Number(l.createdAt) || null, createdBy: typeof l.createdBy === 'string' ? l.createdBy : null,
         itemCount: items ? items.length : null,
         uncheckedCount: items ? items.filter((i) => i.checked !== true).length : null,
@@ -114,14 +117,14 @@ export class ShoppingService {
         checked: i.checked === true, category: typeof i.category === 'string' ? i.category : null,
         price: typeof i.price === 'number' ? i.price : null,
       }));
-    return { list: { id: list.id, name: String(list.name ?? ''), status: String(list.status ?? 'active') }, items };
+    return { list: { id: list.id, name: String(list.name ?? ''), status: statusOf(list) }, items };
   }
 
   async createList(name: string) {
     const clean = String(name ?? '').trim().replace(/\s+/g, ' ');
     if (!clean || clean.length > MAX_NAME) throw new ToolError('invalid_input', `name must be 1-${MAX_NAME} characters`);
     const { uid, groupId } = await this.context();
-    const clash = (await this.rawLists(groupId)).find((l) => l.status === 'active' && norm(l.name) === norm(clean));
+    const clash = (await this.rawLists(groupId)).find((l) => statusOf(l) === 'active' && norm(l.name) === norm(clean));
     if (clash) throw new ToolError('invalid_input', `an active list is already called "${clean}"`, { id: clash.id });
     const list = shapes.buildList(clean, uid, groupId, this.now());
     await this.db.patch(['familyGroups', groupId], { [`lists/${list.id}`]: list });
@@ -133,7 +136,7 @@ export class ShoppingService {
     if (inputs.length > MAX_ITEMS_PER_CALL) throw new ToolError('invalid_input', `at most ${MAX_ITEMS_PER_CALL} items per call`);
     const { uid, groupId } = await this.context();
     const list = this.resolve(ref, await this.rawLists(groupId));
-    if (list.status !== 'active') throw new ToolError('invalid_input', `list "${String(list.name)}" is ${String(list.status)}; add to an active list`);
+    if (statusOf(list) !== 'active') throw new ToolError('invalid_input', `list "${String(list.name)}" is ${statusOf(list)}; add to an active list`);
     const existing = await this.rawItems(groupId, list.id);
     const seen = new Set(existing.filter((i) => i.checked !== true).map((i) => norm(i.name)));
     let sort = existing.reduce((m, i) => (typeof i.sortOrder === 'number' && i.sortOrder > m ? i.sortOrder : m), -1) + 1;

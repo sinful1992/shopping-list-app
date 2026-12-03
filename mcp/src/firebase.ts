@@ -71,11 +71,11 @@ export class FirebaseClient {
 
   private async refresh(): Promise<void> {
     if (!this.refreshToken) return this.signIn();
+    let j;
     try {
-      const j = await this.authCall(REFRESH,
+      j = await this.authCall(REFRESH,
         `grant_type=refresh_token&refresh_token=${encodeURIComponent(this.refreshToken)}`,
         'application/x-www-form-urlencoded');
-      this.setTokens(j.id_token, j.refresh_token, j.expires_in, j.user_id);
     } catch (e) {
       if (e instanceof ToolError && e.code === 'not_signed_in') {
         // Refresh token revoked or expired: one fresh password sign-in.
@@ -84,17 +84,19 @@ export class FirebaseClient {
       }
       throw e;
     }
+    // Outside the try: a reply for another user must fail, not fall back to a password sign-in.
+    this.setTokens(j.id_token, j.refresh_token, j.expires_in, j.user_id);
   }
 
   private setTokens(idToken: unknown, refreshToken: unknown, expiresIn: unknown, uid: unknown): void {
     if (typeof idToken !== 'string' || typeof uid !== 'string' || !idToken || !uid) {
       throw new ToolError('not_signed_in', 'Firebase sign-in returned no token');
     }
+    if (this.uid && this.uid !== uid) throw new ToolError('not_signed_in', 'signed-in user changed');
     this.idToken = idToken;
     this.refreshToken = typeof refreshToken === 'string' && refreshToken ? refreshToken : this.refreshToken;
     const secs = Number(expiresIn);
     this.expiresAt = this.now() + (Number.isFinite(secs) && secs > 0 ? secs : 3600) * 1000;
-    if (this.uid && this.uid !== uid) throw new ToolError('not_signed_in', 'signed-in user changed');
     this.uid = uid;
   }
 
@@ -148,7 +150,7 @@ export class FirebaseClient {
   }
 
   /** Multi-path update: keys of `value` are paths relative to `segments`. */
-  patch(segments: string[], value: Record<string, unknown>): Promise<any> {
+  async patch(segments: string[], value: Record<string, unknown>): Promise<any> {
     for (const k of Object.keys(value)) assertPath(k.split('/'));
     return this.db('PATCH', segments, value);
   }
