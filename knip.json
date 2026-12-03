@@ -18,5 +18,8 @@
   ],
   "tags": [
     "-internal"
+  ],
+  "ignore": [
+    "mcp/**"
   ]
 }
