@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- `database.rules.json`: records for the hosted connector under `connector/` (task 220, CONTRACT Interface B). Only the service identity `svc:connector` (database override uid) reads and writes them; a user can read and delete, never write, their own `grants`, `made` and `audit` (Disconnect, Disconnect all, account deletion). Every read and write rule outside `connector/` refuses `svc:connector`, so the service can never read family data or make itself a member, even if planted in `memberIds`. Tests `__tests__/rules/connector.rules.test.ts` (51 on the emulator; each guard is checked by removing it).
+
 ### Docs
 - README + `.env.example`: a local release build needs the RevenueCat `goog_` key (a `test_` key closes the app on start, task 158); `.env.example` now lists every key CI writes (SUPABASE_URL, SUPABASE_ANON_KEY, REVENUECAT_ANDROID_API_KEY were missing). 1.54.38 entry corrected: that release was CI-built, not built locally.
 
