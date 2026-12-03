@@ -134,6 +134,10 @@ jobs:
           echo "$prm" | jq -e --arg r "$FUNCTIONS_BASE/connector-mcp-staging" --arg i "$ISSUER" \
             '.resource == $r and .authorization_servers == [$i]'
           curl -fsS -o /dev/null -D - "$ISSUER/.well-known/oauth-authorization-server" | grep -qi '^access-control-allow-origin: \*'
+          curl -fsS "$ISSUER/.well-known/oauth-authorization-server" \
+            | jq -e --arg i "$ISSUER" --arg t "$FUNCTIONS_BASE/connector-auth-staging/token" '.issuer == $i and .token_endpoint == $t' >/dev/null
+          # The consent page reads its Firebase config here (ada #16587).
+          curl -fsS "$ISSUER/__/firebase/init.json" | jq -e '.apiKey | type == "string" and length > 0' >/dev/null
           h=$(curl -sS -o /dev/null -D - -X POST -H 'Content-Type: application/json' \
             --data '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' "$FUNCTIONS_BASE/connector-mcp-staging")
           echo "$h" | head -1 | grep -q ' 401'

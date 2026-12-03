@@ -56,7 +56,10 @@ jobs:
           issuer="https://$FB_PROJECT.web.app"
           curl -fsS "$issuer/.well-known/oauth-protected-resource" \
             | jq -e --arg r "$FUNCTIONS_BASE/connector-mcp" --arg i "$issuer" '.resource == $r and .authorization_servers == [$i]'
-          curl -fsS "$issuer/.well-known/oauth-authorization-server" | jq -e --arg i "$issuer" '.issuer == $i' >/dev/null
+          curl -fsS "$issuer/.well-known/oauth-authorization-server" \
+            | jq -e --arg i "$issuer" --arg t "$FUNCTIONS_BASE/connector-auth/token" '.issuer == $i and .token_endpoint == $t' >/dev/null
+          # The consent page reads its Firebase config here (ada #16587).
+          curl -fsS "$issuer/__/firebase/init.json" | jq -e '.apiKey | type == "string" and length > 0' >/dev/null
           curl -fsS -o /dev/null -D - "$issuer/connect/" | grep -qi '^content-security-policy:'
           h=$(curl -sS -o /dev/null -D - -X POST -H 'Content-Type: application/json' \
             --data '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' "$FUNCTIONS_BASE/connector-mcp")
