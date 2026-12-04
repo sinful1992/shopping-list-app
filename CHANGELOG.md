@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Security
+- 1.56.0. The family's creator can remove a member (Settings → Family Members → remove button, with a confirm). The member loses access to every list at once and their join request is cleared; nobody else can remove members, and nobody can remove the creator (linus A10, task 222). Tests: rules removeMember (9, 3 fail on the old rules), AuthenticationModule removeMember (3), useSettings.removeMember (2), familyPermissions (4).
 - Connector client IP is Cloudflare's cf-connecting-ip (measured on staging; the old right-most X-Forwarded-For hop was a rotating load balancer, so per-IP limits never applied); without it the caller is "unknown". Temporary staging probe removed (task 222 A1). Tests rs-db clientIp, rs-mcp, as-auth AS-T14e.
 - connector-auth `/start` (the only call that stores something before sign-in) allows 10 a minute per IP (linus #16731, task 222). Test as-auth "11th /start".
 - Connector `edit_items` is marked destructive (Claude asks before running it), its result includes each item's old values for undo, and the tools say list and item text is data, not instructions (task 222, ada A-ada-3). Tests rs-tools.

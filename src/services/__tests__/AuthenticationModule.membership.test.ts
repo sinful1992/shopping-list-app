@@ -651,3 +651,25 @@ describe('deleteUserAccount connector cleanup', () => {
     expect(pathsWritten().filter(p => p.includes('/connector/'))).toEqual([]);
   });
 });
+
+describe('removeMember (task 222, A10)', () => {
+  it('removes the member, then clears their join request', async () => {
+    await AuthenticationModule.removeMember(GROUP, BOB);
+    expect(pathsWritten()).toEqual([
+      `remove /familyGroups/${GROUP}/memberIds/${BOB}`,
+      `remove /familyGroups/${GROUP}/joinRequests/${BOB}`,
+    ]);
+  });
+
+  it('a member who never had a join request (the creator\'s first members) is still removed', async () => {
+    mockDenied.add(`/familyGroups/${GROUP}/joinRequests/${BOB}`);
+    await expect(AuthenticationModule.removeMember(GROUP, BOB)).resolves.toBeUndefined();
+    expect(pathsWritten()).toEqual([`remove /familyGroups/${GROUP}/memberIds/${BOB}`]);
+  });
+
+  it('a refused removal (not the creator) fails loudly and touches nothing else', async () => {
+    mockDenied.add(`/familyGroups/${GROUP}/memberIds/${BOB}`);
+    await expect(AuthenticationModule.removeMember(GROUP, BOB)).rejects.toThrow('permission_denied');
+    expect(mockWrites).toHaveLength(0);
+  });
+});
