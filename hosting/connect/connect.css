@@ -1,0 +1,55 @@
+:root {
+  --bg: #f4f6f4;
+  --card: #ffffff;
+  --text: #1d2a22;
+  --muted: #5a6b60;
+  --accent: #2e7d4f;
+  --accent-text: #ffffff;
+  --warn-bg: #fff4e0;
+  --warn: #8a5300;
+  --err-bg: #fdecea;
+  --err: #a12a1f;
+  --border: #d8e0da;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121714; --card: #1b221d; --text: #e7efe9; --muted: #a3b3a8; --accent: #5cbf85; --accent-text: #0d1a12;
+    --warn-bg: #3a2c12; --warn: #f2c46d; --err-bg: #3d1c19; --err: #ff9c90; --border: #2f3a33;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; min-height: 100vh; display: flex; align-items: flex-start; justify-content: center;
+  background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  padding: 32px 16px;
+}
+.card {
+  width: 100%; max-width: 440px; background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+  padding: 24px;
+}
+h1 { font-size: 1.35rem; margin: 0 0 16px; }
+h2 { font-size: 1.05rem; margin: 20px 0 12px; }
+.lead { font-size: 1.05rem; }
+.muted { color: var(--muted); font-size: 0.92rem; }
+.warning { background: var(--warn-bg); color: var(--warn); padding: 10px 12px; border-radius: 8px; }
+.error { background: var(--err-bg); color: var(--err); padding: 12px; border-radius: 8px; }
+.error-text { color: var(--err); }
+label { display: block; font-size: 0.9rem; margin: 12px 0 4px; }
+input[type=email], input[type=password] {
+  width: 100%; padding: 10px 12px; font-size: 1rem; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--bg); color: var(--text);
+}
+button { font: inherit; cursor: pointer; border-radius: 8px; padding: 10px 16px; }
+button:disabled { opacity: 0.6; cursor: default; }
+.primary { background: var(--accent); color: var(--accent-text); border: 0; font-weight: 600; }
+.secondary { background: transparent; color: var(--text); border: 1px solid var(--border); }
+.link { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; }
+#signin-form .primary { margin-top: 16px; width: 100%; }
+#google-button { margin-top: 10px; width: 100%; }
+fieldset { border: 1px solid var(--border); border-radius: 10px; margin: 16px 0; padding: 8px 14px 12px; }
+legend { padding: 0 6px; font-weight: 600; }
+.scope { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0; }
+.scope input { margin-top: 4px; width: 18px; height: 18px; flex: none; }
+.scope label { margin: 0; font-size: 1rem; }
+.buttons { display: flex; gap: 12px; justify-content: flex-end; margin-top: 16px; }
+[hidden] { display: none !important; }

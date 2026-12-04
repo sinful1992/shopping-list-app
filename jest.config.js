@@ -36,7 +36,7 @@ module.exports = {
   testTimeout: 30000,
   // __tests__/rules needs a live Firebase emulator and the web SDK, neither of
   // which this config provides — those run under jest.rules.config.js instead.
-  testPathIgnorePatterns: ['/node_modules/', '/.claude/', '/__tests__/__mocks__/', '/__tests__/rules/', '/__tests__/setup\\.js'],
-  modulePathIgnorePatterns: ['/.claude/'],
+  testPathIgnorePatterns: ['/node_modules/', '/.claude/', '/__tests__/__mocks__/', '/__tests__/rules/', '/__tests__/setup\\.js', '/mcp/'],
+  modulePathIgnorePatterns: ['/.claude/', '<rootDir>/mcp/'],
   watchPathIgnorePatterns: ['/.claude/'],
 };

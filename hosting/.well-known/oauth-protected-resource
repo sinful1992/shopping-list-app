@@ -1,0 +1,7 @@
+{
+  "resource": "__MCP_URL__",
+  "authorization_servers": ["__ISSUER__"],
+  "scopes_supported": ["lists:read", "lists:write", "lists:delete", "offline_access"],
+  "bearer_methods_supported": ["header"],
+  "resource_name": "Shopping List"
+}
