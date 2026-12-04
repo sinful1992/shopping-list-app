@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Security
+- Database rules cap every text field at 2,000 characters (users, family, lists, items, price history, store layouts, urgent items), and close the shape of the records a stranger can write: a join request takes only its six fields (display name ≤ 200, email ≤ 320) and an invitation only groupId/groupName/createdAt; nobody can create an invitation for a family they are not in, even one that does not exist yet (was: any signed-in user could write megabyte strings, including into another family's join requests, and squat invitation codes). Rules cannot count records, so record counts stay open (task 222, A-ada-2). Test `__tests__/rules/abuseLimits.test.js` (22: 14 fail on the old rules, the 8 app writes still pass; full rules suite 184 pass).
+
 ### Added
 - Edited items show in the app's Connected apps Activity as `Edited N items in "<list>"` (was the raw tool name), and the write permission reads "Create lists, add items and edit items" on the consent page and in the app, since `edit_items` runs under it (linus #16699, task 221). 1.55.3. Tests ConnectorGrants describeActivity + label, as-consent label (fail on the old text).
 - Connector tool `edit_items` (lists:write, task 221, USER #16694): Claude can rename items and change their quantity, pack size, price, category or add a note, on an active list, by item id or exact name. Only the given fields and `updatedAt` change, in one write; one bad edit means nothing is written; it never ticks or removes items. The 403 for a missing permission now says to reconnect from Claude and tick the box (ada #16695). Tests rs-tools edit_items (24 unit, 1 on the emulator with the real rules).
