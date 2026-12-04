@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- Fixed: connector-mcp's 401 hint now asks for `lists:delete` too (`lists:read lists:write lists:delete offline_access`). claude.ai requests exactly this hint and the consent page offers only requested permissions, so the "delete lists Claude made" box was missing for every claude.ai user (USER #16684, task 221). The box is still never pre-ticked. Test rs-mcp updated (fails on the old hint).
 - `e2e/connector/client-check.sh`: the staging and production smoke checks now call connector-auth `/start` as both Claude clients (claude.ai → 200 "Claude", Claude Code → 200, claude.ai with a loopback redirect → 400), so a stale `CONNECTOR_CLIENTS` secret fails in CI instead of at the user's Connect (ada #16655, task 221).
 - Connector allow-list adds claude.ai's client (`https://claude.ai/oauth/mcp-oauth-client-metadata`, redirect `https://claude.ai/api/mcp/auth_callback`, public client, CIMD) to staging and the production default, so claude.ai web/desktop/mobile can connect, not only Claude Code (task 221).
 - connector-auth `/start` logs a refused client_id as scheme + host + path only (no userinfo, query or fragment, max 120 chars), so a new client such as claude.ai can be learned on staging (linus #16585). Test AS-T6a2 (task 220).
