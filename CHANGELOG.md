@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Security
+- ATTACK-REPORT lists the claude.ai destructive-tool behaviour (docs only).
 - Fixed: connector `edit_items` is no longer marked destructive. claude.ai leaves destructive tools out of chats, so item editing vanished for every user after 1b5a913 (USER #16763). Old values still come back under `before`, and the description still says item text is data (task 222).
 - `docs/connector/ATTACK-REPORT.md`: the task 222 red-team findings, fixes and live checks, published now that the fixes are live (docs only).
 - Subscriptions: an expiry or transfer only drops a family to free after RevenueCat confirms the subscription has really ended; if it is still active the family keeps (or gets) the active plan, and if RevenueCat cannot be asked the event is retried. 1.56.1 (task 222, ada A-ada-6). Tests billing.test.ts.

@@ -42,6 +42,7 @@ Rule: High/Medium are fixed now, each with a test that fails on the old code. Lo
 - A family whose creator has left has nobody who can remove members.
 - A pre-222 payer without a billing record is not seen as another payer when a family is released (heals on their next app start).
 - check_rate_limit EXECUTE is not revoked from anon (anon call already refused with 401; a migration would add a layer).
+- claude.ai leaves tools marked destructive out of chats even when the connector setting is Ask: `edit_items` is therefore not marked destructive (released 5f43a19; Claude edits a clear single change without a prompt, USER OK #16787), and `delete_list` (kept destructive) is likely not offered in claude.ai; lists are deleted in the app.
 - Firebase JS on the consent page loads from gstatic without SRI.
 
 ## Live checks after release (production)
