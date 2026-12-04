@@ -40,7 +40,7 @@ jest.mock('@react-native-firebase/database', () => ({
 import {
   AuthDeps, CONNECTOR_SCOPES, GrantScopesError, consentOrigin, createScopeQueue, defaultAuthDeps,
   deleteConnectorData, describeActivity, disconnectAll, disconnectGrant, formatWhen, grantScopesUrl,
-  parseActivity, parseGrants, scopesWithout, setGrantScopes, subscribeActivity, subscribeGrants, ActivityEntry,
+  parseActivity, parseGrants, scopesWithout, setGrantScopes, subscribeActivity, subscribeGrants, ActivityEntry, SCOPE_LABELS,
 } from '../ConnectorGrants';
 import CrashReporting from '../CrashReporting';
 
@@ -164,6 +164,11 @@ describe('describeActivity', () => {
     expect(describeActivity(e({ tool: 'add_shopping_text', count: 4 }))).toBe('Added 4 items');
     expect(describeActivity(e({ tool: 'add_items' }))).toBe('Added 0 items');
     expect(describeActivity(e({ tool: 'delete_list', listName: 'Old' }))).toBe('Deleted list "Old"');
+    expect(describeActivity(e({ tool: 'edit_items', listName: 'Tesco', count: 2 }))).toBe('Edited 2 items in "Tesco"');
+    expect(describeActivity(e({ tool: 'edit_items', listName: 'Tesco', count: 1 }))).toBe('Edited 1 item in "Tesco"');
+    expect(describeActivity(e({ tool: 'edit_items' }))).toBe('Edited 0 items');
+    expect(describeActivity(e({ tool: 'edit_items', listName: 'Tesco', result: 'invalid_input' })))
+      .toBe('Edited 0 items in "Tesco" — failed (rejected)');
   });
 
   it('shows failures with a plain reason, unknown ones raw', () => {
@@ -529,4 +534,8 @@ describe('createScopeQueue', () => {
 
 it('exposes the three user-facing scopes only', () => {
   expect(CONNECTOR_SCOPES).toEqual(['lists:read', 'lists:write', 'lists:delete']);
+});
+
+it('task 221: the write label matches the consent page and mentions editing items', () => {
+  expect(SCOPE_LABELS['lists:write']).toBe('Create lists, add items and edit items');
 });

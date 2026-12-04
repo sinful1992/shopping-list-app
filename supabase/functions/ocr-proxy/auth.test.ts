@@ -52,3 +52,31 @@ describe('pickIdToken', () => {
     expect(pickIdToken('', null)).toBeNull();
   });
 });
+
+describe('underOcrLimits (task 222 A3)', () => {
+  const { underOcrLimits, OCR_LIMITS } = require('./auth');
+  const counter = () => {
+    const n: Record<string, number> = {};
+    return async (fn: string) => (n[fn] = (n[fn] ?? 0) + 1);
+  };
+
+  it('allows 10 scans in 10 minutes and refuses the 11th', async () => {
+    const c = counter();
+    for (let i = 0; i < 10; i++) expect(await underOcrLimits(c)).toBe(true);
+    expect(await underOcrLimits(c)).toBe(false);
+  });
+
+  it('caps the hour at 30 even when the 10-minute window resets', async () => {
+    const n: Record<string, number> = { 'ocr-proxy-1h': 30 };
+    const c = async (fn: string) => (fn === 'ocr-proxy-10m' ? 1 : (n[fn] = n[fn] + 1));
+    expect(await underOcrLimits(c)).toBe(false);
+  });
+
+  it('fails open when the limiter is down (null), never closed', async () => {
+    expect(await underOcrLimits(async () => null)).toBe(true);
+  });
+
+  it('every window is under the hourly sweep', () => {
+    for (const l of OCR_LIMITS) expect(l.windowS).toBeLessThanOrEqual(3600);
+  });
+});

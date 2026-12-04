@@ -235,6 +235,13 @@ export function useSettings() {
     await AuthenticationModule.rejectJoinRequest(user.familyGroupId, requestUserId);
   }, [user]);
 
+  /** Creator only (rules): the member loses access to every list at once. */
+  const removeMember = useCallback(async (memberUid: string): Promise<void> => {
+    if (!user?.familyGroupId) return;
+    await AuthenticationModule.removeMember(user.familyGroupId, memberUid);
+    setFamilyMembers(prev => prev.filter(m => m.uid !== memberUid));
+  }, [user]);
+
   return {
     loading,
     user,
@@ -252,6 +259,7 @@ export function useSettings() {
     updateRole,
     approveJoinRequest,
     rejectJoinRequest,
+    removeMember,
     logout,
     deleteAccount,
     getReauthMethod,

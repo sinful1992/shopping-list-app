@@ -32,3 +32,25 @@ export function shouldRefetchKeys(
 export function pickIdToken(formToken: string | null, headerToken: string | null): string | null {
   return formToken || headerToken || null
 }
+
+/**
+ * Per-user scan limits (task 222, A3): a free sign-up could otherwise call the OCR Space without end (cost, and a
+ * busy Space for every other user). Windows stay under an hour: the hourly sweep deletes older buckets.
+ */
+export const OCR_LIMITS: ReadonlyArray<{ fn: string; limit: number; windowS: number }> = [
+  { fn: 'ocr-proxy-10m', limit: 10, windowS: 600 },
+  { fn: 'ocr-proxy-1h', limit: 30, windowS: 3600 },
+]
+
+/**
+ * True while the user is under every limit. `count` bumps one bucket and returns its new count, or null when the
+ * limiter itself failed: that counts as allowed (fail open, like the other functions; it is cost protection,
+ * not the access check, which the ID token already did).
+ */
+export async function underOcrLimits(count: (fn: string, windowS: number) => Promise<number | null>): Promise<boolean> {
+  for (const l of OCR_LIMITS) {
+    const n = await count(l.fn, l.windowS)
+    if (typeof n === 'number' && n > l.limit) return false
+  }
+  return true
+}

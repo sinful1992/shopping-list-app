@@ -81,10 +81,11 @@ async function setup(o: { tree?: Tree; docs?: Record<string, unknown>; cache?: b
     svc: db,
     log: l => logs.push(l),
     sweepChance: 0,
-    rate: async (bucket, limit) => {
+    anon: (route, key, perMin) => {
+      const bucket = route === 'auth-ip' ? `ip_${key}` : route === 'auth-dec' ? `dec_${key}` : route === 'auth-start' ? `st_${key}` : `${route}_${key}`;
       counts[bucket] = (counts[bucket] ?? 0) + 1;
-      const l = o.limits?.[bucket.split('_')[0]] ?? limit;
-      return { ok: counts[bucket] <= l, retryAfterS: 9 };
+      const l = o.limits?.[bucket.split('_')[0]] ?? perMin;
+      return counts[bucket] <= l;
     },
   });
   const responses: Array<{ status: number; headers: Headers; text: string }> = [];
@@ -366,7 +367,7 @@ describe('T6/T7 clients and redirects', () => {
       'https://claude.ai/api/mcp/auth_callback?x=1', 'https://claude.ai/api/mcp/auth_callback#f', 'https://claude.ai:443/api/mcp/auth_callback'];
     const badLoop = ['http://localhost.evil.example/callback', 'https://127.0.0.1/callback', 'http://127.0.0.1:1/callback/../callback',
       'http://user@127.0.0.1/callback', 'http://127.0.0.1/other', 'http://[::1]/callback', 'http://127.0.0.2/callback', 'http://127.0.0.1:5/callback?a', 'http://LOCALHOST/callback'];
-    const e = await setup();
+    const e = await setup({ limits: { st: 100 } }); // 19 starts from one IP: not what this test is about
     for (const r of bad) {
       const s = await e.start({ client_id: CAI, redirect_uri: r });
       expect([r, s.r.status]).toEqual([r, 400]);
@@ -457,7 +458,7 @@ describe('T8 consent binding', () => {
       expect(opt.headers.get('vary')).toBe('Origin');
     }
     const pf = await (async () => {
-      const h = H.createAuthHandler({ verifyIdToken: async () => { throw new Error('x'); }, fetchCimd: async () => ({}), svc: new MemDb({}), rate: async () => ({ ok: true, retryAfterS: 1 }), log: () => {} });
+      const h = H.createAuthHandler({ verifyIdToken: async () => { throw new Error('x'); }, fetchCimd: async () => ({}), svc: new MemDb({}), anon: () => true, log: () => {} });
       return h(new Request(`${AUTH}/start`, { method: 'OPTIONS', headers: { Origin: ORIGIN } }));
     })();
     expect(pf.status).toBe(204);
@@ -814,27 +815,55 @@ describe('T13/T14 leaks, headers, limits', () => {
   });
 
   it('AS-T14d: the 11th decision a minute from one IP → 429 with Retry-After', async () => {
-    const e = await setup();
+    const e = await setup({ limits: { st: 100 } });
     const rs = [];
     for (let i = 0; i < 11; i++) { const s = await e.start(); rs.push(await e.decide(s)); }
     expect(rs.slice(0, 10).every(r => r.status === 200)).toBe(true);
-    expect([rs[10].status, rs[10].headers.get('retry-after')]).toEqual([429, '9']);
+    expect(rs[10].status).toBe(429);
+    expect(Number(rs[10].headers.get('retry-after'))).toBeGreaterThanOrEqual(1);
+    expect(Number(rs[10].headers.get('retry-after'))).toBeLessThanOrEqual(60);
   });
 
-  it('AS-T14e: a forged leading X-Forwarded-For does not change the IP bucket', async () => {
+  it('task 222 (linus #16731): the 11th /start a minute from one IP → 429, and it writes no pending record', async () => {
     const e = await setup();
-    await e.postJson('start', {}, { 'x-forwarded-for': '1.2.3.4, 10.0.0.2' });
-    await e.postJson('start', {}, { 'x-forwarded-for': '5.6.7.8, 10.0.0.2' });
-    const ipBuckets = Object.keys(e.counts).filter(k => k.startsWith('ip_'));
-    expect(ipBuckets).toHaveLength(1);
-    expect(e.counts[ipBuckets[0]]).toBe(2);
-    expect(ipBuckets[0]).not.toContain('10.0.0.2');
+    const rs = [];
+    for (let i = 0; i < 11; i++) rs.push((await e.start()).r);
+    expect(rs.slice(0, 10).every(r => r.status === 200)).toBe(true);
+    expect(rs[10].status).toBe(429);
+    expect(Object.keys(e.tree.connector.pending)).toHaveLength(10);
+  });
+
+  it('AS-T14e (task 222 probe): cf-connecting-ip decides the IP bucket; a forged XFF adds none; two cf IPs → two buckets', async () => {
+    const e = await setup();
+    await e.postJson('start', {}, { 'cf-connecting-ip': '51.1.2.3', 'x-forwarded-for': '1.2.3.4, 3.2.48.215' });
+    await e.postJson('start', {}, { 'cf-connecting-ip': '51.1.2.3', 'x-forwarded-for': '5.6.7.8, 99.82.169.174' });
+    await e.postJson('start', {}, { 'cf-connecting-ip': '51.9.9.9' });
+    const ipBuckets = Object.keys(e.counts).filter(k => k.startsWith('ip_')).sort();
+    expect(ipBuckets).toEqual(['ip_51.1.2.3', 'ip_51.9.9.9']);
+    expect(e.counts['ip_51.1.2.3']).toBe(2);
+  });
+
+  it('A2 (task 222): a flood of unsigned calls to every route writes nothing to the database and is capped in memory', async () => {
+    require('../../../connector-auth/_connector/db').__resetAnonForTests();
+    const db = new MemDb({});
+    const real = H.createAuthHandler({ verifyIdToken: async () => { throw new Error('x'); }, fetchCimd: async () => ({}), svc: db, log: () => {} });
+    const statuses: number[] = [];
+    for (let i = 0; i < 150; i++) {
+      for (const [route, body, type] of [['token', 'grant_type=authorization_code&code=x', 'application/x-www-form-urlencoded'],
+        ['revoke', 'token=x', 'application/x-www-form-urlencoded'], ['start', '{}', 'application/json'], ['decision', '{}', 'application/json']] as const) {
+        const r = await real(new Request(`${AUTH}/${route}`, { method: 'POST', headers: { 'Content-Type': type, Origin: ORIGIN, 'x-forwarded-for': '203.0.113.9' }, body }));
+        statuses.push(r.status);
+      }
+    }
+    expect(db.writes()).toEqual([]);                        // no rate records, no pending, nothing
+    expect(statuses.filter(s => s === 429).length).toBeGreaterThan(400); // 120 a minute per IP, 10 decisions
+    expect(statuses.slice(0, 4).includes(429)).toBe(false);
   });
 
   it('only POST (and OPTIONS on consent routes); bodies over 16 KB → 413 before parsing', async () => {
     const e = await setup();
     const h = H.createAuthHandler({ verifyIdToken: async () => { throw new Error('x'); }, fetchCimd: async () => ({}), svc: e.db,
-      rate: async () => ({ ok: true, retryAfterS: 1 }), log: () => {} });
+      anon: () => true, log: () => {} });
     expect((await h(new Request(`${AUTH}/token`, { method: 'GET' }))).status).toBe(405);
     expect((await h(new Request(`${AUTH}/token`, { method: 'OPTIONS' }))).status).toBe(405);
     const big = await e.postForm('token', { grant_type: 'authorization_code', code: 'x'.repeat(17 * 1024) });
@@ -862,7 +891,7 @@ describe('sweeping', () => {
     e.tick(600_001);
     const fresh = await e.start();
     const h = H.createAuthHandler({ verifyIdToken: async () => { throw new Error('x'); }, fetchCimd: async () => ({}), svc: e.db, now: e.now,
-      rate: async () => ({ ok: true, retryAfterS: 1 }), log: () => {}, sweepChance: 1 });
+      anon: () => true, log: () => {}, sweepChance: 1 });
     await h(new Request(`${AUTH}/start`, { method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...fresh.body, nonce_hash: await sha(rnd()) }) }));
     expect(Object.keys(e.tree.connector.pending)).toHaveLength(2); // the fresh one + the one just made
@@ -870,5 +899,49 @@ describe('sweeping', () => {
     e.tick(60_000);
     await h(new Request(`${AUTH}/start`, { method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'application/json' }, body: JSON.stringify(fresh.body) }));
     expect(e.tree.connector.codes ?? {}).toEqual({});
+  });
+
+  it('A2 (task 222): a sweep never GETs the whole pending/codes tree; it asks for expired records only, 200 at most', async () => {
+    const t = 1_800_000_000_000;
+    const pending: Record<string, unknown> = {};
+    for (let i = 0; i < 500; i++) pending[`old${String(i).padStart(3, '0')}`] = { exp: t - 1000 - i };
+    for (let i = 0; i < 50; i++) pending[`new${i}`] = { exp: t + 600_000 };
+    pending.noexp = { client_id: 'x' };
+    const tree: Tree = { connector: { pending, codes: { c1: { exp: t - H.CODE_TOMBSTONE_MS - 1 }, c2: { exp: t } } } };
+    const gets: Array<{ path: string; query?: Record<string, string> }> = [];
+    /** Answers orderBy/endAt/limitToFirst like RTDB (nulls first); records every GET. */
+    class QueryDb extends MemDb {
+      async get<V>(path: string, query?: Record<string, string>): Promise<V | null> {
+        gets.push({ path, query });
+        const v = await super.get<Record<string, any>>(path);
+        if (!v || !query?.orderBy) return v as V | null;
+        const field = JSON.parse(query.orderBy);
+        const key = (x: any) => (x && typeof x[field] === 'number' ? x[field] : -Infinity);
+        let rows = Object.entries(v).sort(([, a], [, b]) => key(a) - key(b));
+        if (query.endAt !== undefined) rows = rows.filter(([, x]) => key(x) <= Number(query.endAt));
+        if (query.limitToFirst !== undefined) rows = rows.slice(0, Number(query.limitToFirst));
+        return Object.fromEntries(rows) as V;
+      }
+    }
+    await setup({ tree }); // fills the client cache into the same tree
+    const db = new QueryDb(tree);
+    const h = H.createAuthHandler({ verifyIdToken: async () => { throw new Error('x'); }, fetchCimd: async () => ({}), svc: db,
+      now: () => t, anon: () => true, log: () => {}, sweepChance: 1 });
+    const body = {
+      response_type: 'code', client_id: CC, redirect_uri: LOOP, code_challenge: await sha(rnd()), code_challenge_method: 'S256',
+      scope: 'lists:read', resource: MCP, nonce_hash: await sha(rnd()),
+    };
+    const r = await h(new Request(`${AUTH}/start`, { method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
+    expect(r.status).toBe(200);
+    const sweeps = gets.filter(g => g.path === 'connector/pending' || g.path === 'connector/codes');
+    expect(sweeps.length).toBe(2);
+    for (const g of sweeps) expect(g.query).toMatchObject({ orderBy: '"exp"', limitToFirst: String(H.SWEEP_BATCH) });
+    expect(sweeps[0].query!.endAt).toBe(String(t));
+    expect(sweeps[1].query!.endAt).toBe(String(t - H.CODE_TOMBSTONE_MS));
+    const left = Object.keys(tree.connector.pending);
+    expect(left.filter(k => k.startsWith('old')).length).toBe(500 - 199); // noexp + the 199 oldest gone in one batch of 200
+    expect(left.filter(k => k.startsWith('new')).length).toBe(50);
+    expect(left).not.toContain('noexp');
+    expect(Object.keys(tree.connector.codes)).toEqual(['c2']);
   });
 });

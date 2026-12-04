@@ -161,10 +161,17 @@ export async function dbAccessToken(): Promise<string> {
   return (await _dbTokenInFlight).token
 }
 
-export async function assertGroupMember(uid: string, familyGroupId: unknown): Promise<void> {
-  if (typeof familyGroupId !== 'string' || !familyGroupId) throw new Error('Missing family group ID')
-  const url = (token: string) =>
-    `${env('FIREBASE_DATABASE_URL')}/familyGroups/${familyGroupId}/memberIds/${uid}.json?access_token=${token}`
+/**
+ * A family id or uid as it may appear in a database path: a plain key, never `/ . # $ [ ]`, `?`, `%` or control
+ * characters, so a crafted id cannot point the admin read somewhere else (task 222).
+ */
+export function isPlainKey(v: unknown): v is string {
+  return typeof v === 'string' && v.length > 0 && v.length <= 128 && !/[./#$[\]?%\\\x00-\x20\x7f]/.test(v)
+}
+
+/** GET a path with the server key; a token the database stopped accepting is replaced once. */
+async function adminGet(path: string): Promise<Response> {
+  const url = (token: string) => `${env('FIREBASE_DATABASE_URL')}/${path}.json?access_token=${token}`
   const cached = _dbToken?.token
   let res = await fetch(url(await dbAccessToken()))
   if ((res.status === 401 || res.status === 403) && cached !== undefined) {
@@ -173,12 +180,38 @@ export async function assertGroupMember(uid: string, familyGroupId: unknown): Pr
     _dbToken = null
     res = await fetch(url(await dbAccessToken()))
   }
-  if (!res.ok) {
-    if (res.status === 401 || res.status === 403) _dbToken = null
-    throw new Error('Membership check failed')
-  }
+  if (!res.ok && (res.status === 401 || res.status === 403)) _dbToken = null
+  return res
+}
+
+export async function assertGroupMember(uid: string, familyGroupId: unknown): Promise<void> {
+  if (typeof familyGroupId !== 'string' || !familyGroupId) throw new Error('Missing family group ID')
+  if (!isPlainKey(familyGroupId) || !isPlainKey(uid)) throw new Error('Invalid family group ID')
+  const res = await adminGet(`familyGroups/${familyGroupId}/memberIds/${uid}`)
+  if (!res.ok) throw new Error('Membership check failed')
   const isMember = await res.json()
   if (isMember !== true) throw new Error('Caller is not a member of this family group')
+}
+
+/** The family's current members (memberIds set to true). Throws when they cannot be read. */
+export async function groupMemberIds(familyGroupId: unknown): Promise<Set<string>> {
+  if (!isPlainKey(familyGroupId)) throw new Error('Invalid family group ID')
+  const res = await adminGet(`familyGroups/${familyGroupId}/memberIds`)
+  if (!res.ok) throw new Error('Membership read failed')
+  const ids = await res.json()
+  if (!ids || typeof ids !== 'object') return new Set()
+  return new Set(Object.entries(ids as Record<string, unknown>).filter(([, v]) => v === true).map(([k]) => k))
+}
+
+/**
+ * Device tokens split by whether their owner is still in the family. Tokens are not removed when someone leaves,
+ * so without this an ex-member kept getting the family's notifications (task 222).
+ */
+export function onlyCurrentMembers<T extends { user_id: string }>(rows: T[], members: Set<string>): { send: T[]; gone: T[] } {
+  const send: T[] = []
+  const gone: T[] = []
+  for (const r of rows) (members.has(r.user_id) ? send : gone).push(r)
+  return { send, gone }
 }
 
 /** @internal test seam: forget cached keys, tokens and env. */

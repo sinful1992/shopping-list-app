@@ -1,6 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { buildUpstreamForm } from './upstreamForm.ts'
-import { pickIdToken, shouldRefetchKeys } from './auth.ts'
+import { pickIdToken, shouldRefetchKeys, underOcrLimits } from './auth.ts'
 
 // Server-side hop between the app and the self-hosted PaddleOCR Space.
 //
@@ -12,6 +12,27 @@ import { pickIdToken, shouldRefetchKeys } from './auth.ts'
 
 const OCR_SERVER_URL = (Deno.env.get('OCR_SERVER_URL') || '').replace(/\/+$/, '')
 const OCR_SHARED_SECRET = Deno.env.get('OCR_SHARED_SECRET') || ''
+const SUPABASE_URL = (Deno.env.get('SUPABASE_URL') || '').replace(/\/+$/, '')
+const SUPABASE_SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || ''
+
+/** One bump of the shared Postgres fixed-window counter (check_rate_limit); null when the limiter failed. */
+async function bumpLimit(uid: string, fn: string, windowS: number): Promise<number | null> {
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_KEY) return null
+  try {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/check_rate_limit`, {
+      method: 'POST',
+      headers: { apikey: SUPABASE_SERVICE_KEY, Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_uid: uid, p_fn: fn, p_window_seconds: windowS }),
+      signal: AbortSignal.timeout(5000),
+    })
+    if (!r.ok) { console.error('rate-limit rpc failed:', r.status); return null }
+    const n = await r.json()
+    return typeof n === 'number' ? n : null
+  } catch (e) {
+    console.error('rate-limit check failed:', (e as Error).name)
+    return null
+  }
+}
 
 // Supabase edge functions cap the request body well below the Space's own
 // 15MB limit (the platform limit is ~10MB and undocumented). The app caps
@@ -151,10 +172,16 @@ serve(async (req: Request) => {
   // runs, so X-Firebase-Token alone is not dependable. The header is kept
   // as a fallback for callers that set it. Parsing the body before
   // authenticating costs little — the platform bounds the body size anyway.
+  let uid: string
   try {
-    await verifyFirebaseIdToken(pickIdToken(formToken, req.headers.get('X-Firebase-Token')))
+    uid = await verifyFirebaseIdToken(pickIdToken(formToken, req.headers.get('X-Firebase-Token')))
   } catch (err) {
     return json({ error: (err as Error).message }, 401)
+  }
+  if (!(await underOcrLimits((fn, windowS) => bumpLimit(uid, fn, windowS)))) {
+    return new Response(JSON.stringify({ error: 'Too many scans; try again later' }), {
+      status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '600' },
+    })
   }
 
   if (file.size === 0) {

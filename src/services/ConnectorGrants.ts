@@ -18,7 +18,7 @@ export type ConnectorScope = typeof CONNECTOR_SCOPES[number];
 
 export const SCOPE_LABELS: Record<ConnectorScope, string> = {
   'lists:read': "See your family's shopping lists and their items",
-  'lists:write': 'Create new lists and add items to lists',
+  'lists:write': 'Create lists, add items and edit items',
   'lists:delete': 'Delete lists that Claude created',
 };
 
@@ -126,6 +126,7 @@ export function describeActivity(e: ActivityEntry): string {
     case 'add_items':
     case 'add_shopping_text': what = `Added ${n} item${n === 1 ? '' : 's'}${list ? ` to${list}` : ''}`; break;
     case 'delete_list': what = `Deleted list${list}`; break;
+    case 'edit_items': what = `Edited ${n} item${n === 1 ? '' : 's'}${list ? ` in${list}` : ''}`; break;
     default: what = e.tool || 'Unknown action';
   }
   if (e.result === 'ok' || e.result === 'revoked') return what;
