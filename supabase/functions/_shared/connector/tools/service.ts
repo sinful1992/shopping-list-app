@@ -1,4 +1,4 @@
-// The connector's six tools (task 220, DESIGN §5, §6), ported from task 219's mcp/src/service.ts.
+// The connector's seven tools (task 220, DESIGN §5, §6), ported from task 219's mcp/src/service.ts.
 //
 // Differences from 219:
 //  - acts as the signed-in user (asUser) instead of a bot member; the rules run as that user;
@@ -15,6 +15,7 @@ export const MAX_NAME = 100
 export const MAX_TEXT = 100_000
 export const MAX_LISTS = 100
 export const MAX_REF = 200
+export const MAX_EDITS_PER_CALL = 100
 export const AUDIT_MAX = 1000
 export const AUDIT_DAYS = 90
 
@@ -53,6 +54,19 @@ const item = {
   },
   required: ['name'],
 }
+const edit = {
+  type: 'object',
+  properties: {
+    item: { type: 'string', minLength: 1, maxLength: MAX_REF, description: 'Item id (from get_list), or its exact current name (case-insensitive)' },
+    name: { type: 'string', description: 'New name' },
+    quantity: { type: ['number', 'string'], description: 'New number of packs or pieces, 1-99' },
+    unit: { type: ['string', 'null'], description: 'New pack size like "500g" or "1L"; null removes the size' },
+    note: { type: 'string', description: 'Short note, added in brackets after the (new) name' },
+    category: { type: ['string', 'null'], description: 'New app category; null removes it' },
+    price: { type: ['number', 'null'], description: 'New price per pack in pounds; null removes it' },
+  },
+  required: ['item'],
+}
 const obj = (properties: Record<string, unknown>, required: string[] = []) =>
   ({ type: 'object', properties, required, additionalProperties: false })
 
@@ -86,6 +100,12 @@ export const TOOLS: ToolDef[] = [
     name: 'add_shopping_text', scope: 'lists:write', title: 'Add items from a pasted shopping list',
     description: 'Parse lines like "[ ] 2 x Tesco Leeks Loose  £1.38" (section headings such as MEAT set the category) and add them like add_items.',
     inputSchema: obj({ list: listRef, text: { type: 'string', minLength: 1, maxLength: MAX_TEXT } }, ['list', 'text']),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+  },
+  {
+    name: 'edit_items', scope: 'lists:write', title: 'Edit items in a list',
+    description: `Change up to ${MAX_EDITS_PER_CALL} items on an active list: rename, quantity, pack size, price, category or a note. Only the fields you pass change. It never ticks, removes or moves items.`,
+    inputSchema: obj({ list: listRef, edits: { type: 'array', minItems: 1, maxItems: MAX_EDITS_PER_CALL, items: edit } }, ['list', 'edits']),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   },
   {
@@ -160,6 +180,30 @@ function itemInputs(v: unknown): shapes.ItemInput[] {
     }
     // Only the known fields go on; an extra `__proto__` or anything else is dropped.
     return { name: x.name, quantity: x.quantity, unit: x.unit, note: x.note, category: x.category, price: x.price } as shapes.ItemInput
+  })
+}
+
+const EDIT_KEYS = ['item', 'name', 'quantity', 'unit', 'note', 'category', 'price']
+interface EditInput { item: string; name?: string; quantity?: number | string; unit?: string | null; note?: string; category?: string | null; price?: number | null }
+function editInputs(v: unknown): EditInput[] {
+  if (!Array.isArray(v) || v.length === 0) throw new ToolError('invalid_input', 'edits must be a non-empty array')
+  if (v.length > MAX_EDITS_PER_CALL) throw new ToolError('invalid_input', `at most ${MAX_EDITS_PER_CALL} edits per call`)
+  return v.map((x, i) => {
+    if (!isPlainObject(x)) throw new ToolError('invalid_input', `edit ${i + 1} must be an object`)
+    for (const k of Object.keys(x)) if (!EDIT_KEYS.includes(k)) throw new ToolError('invalid_input', `edit ${i + 1}: unknown field ${k.slice(0, 40)}`)
+    const has = (k: string) => Object.prototype.hasOwnProperty.call(x, k)
+    const ok = typeof x.item === 'string' && x.item.trim() !== '' && x.item.length <= MAX_REF &&
+      (!has('name') || typeof x.name === 'string') &&
+      (!has('quantity') || typeof x.quantity === 'number' || typeof x.quantity === 'string') &&
+      (!has('unit') || x.unit === null || typeof x.unit === 'string') &&
+      (!has('note') || typeof x.note === 'string') &&
+      (!has('category') || x.category === null || typeof x.category === 'string') &&
+      (!has('price') || x.price === null || typeof x.price === 'number')
+    if (!ok) throw new ToolError('invalid_input', `edit ${i + 1} has a missing item or a field of the wrong type`)
+    if (!['name', 'quantity', 'unit', 'note', 'category', 'price'].some(has)) throw new ToolError('invalid_input', `edit ${i + 1} changes nothing`)
+    const out: EditInput = { item: x.item as string }
+    for (const k of ['name', 'quantity', 'unit', 'note', 'category', 'price'] as const) if (has(k)) (out as any)[k] = x[k]
+    return out
   })
 }
 
@@ -327,6 +371,78 @@ class Session {
     }
   }
 
+  /** By id first, then exact name; several with that name → the one unticked one, else ask for the id. */
+  resolveItem(ref: string, items: RawItem[]): RawItem {
+    const r = ref.trim()
+    const byId = items.find(i => i.id === r)
+    if (byId) return byId
+    const byName = items.filter(i => norm(i.name) === norm(r))
+    if (byName.length === 1) return byName[0]
+    const open = byName.filter(i => i.checked !== true)
+    if (open.length === 1) return open[0]
+    if (byName.length > 1) {
+      throw new ToolError('invalid_input', `more than one item is called "${r.slice(0, MAX_NAME)}"; pass its id`,
+        { candidates: byName.map(i => ({ id: i.id, checked: i.checked === true })) })
+    }
+    throw new ToolError('not_found', `no item "${r.slice(0, MAX_NAME)}" on this list`)
+  }
+
+  /**
+   * Edits as the app does (ItemManager.updateItem): only the changed fields plus updatedAt, so the app's sync
+   * takes it as the newest change. The new values go through the same checks as add_items (shapes.buildItem).
+   * All edits are checked first; nothing is written if any one fails.
+   */
+  async editItems(a: Record<string, unknown>) {
+    const ref = str(a.list, 'list', MAX_REF)
+    const edits = editInputs(a.edits)
+    const g = await this.groupId()
+    const list = this.resolve(ref, await this.rawLists(g))
+    if (statusOf(list) !== 'active') throw new ToolError('invalid_input', `list "${String(list.name)}" is ${statusOf(list)}; only items on an active list can be edited`)
+    const items = await this.rawItems(g, list.id)
+    const now = this.now()
+    const patch: Record<string, unknown> = {}
+    const changed: Array<{ id: string; name: string; quantity: unknown; size: string | null; category: unknown; price: unknown }> = []
+    const touched = new Set<string>()
+    edits.forEach((e, n) => {
+      const cur = this.resolveItem(e.item, items)
+      if (touched.has(cur.id)) throw new ToolError('invalid_input', `edit ${n + 1}: item "${String(cur.name)}" is edited twice in one call`)
+      touched.add(cur.id)
+      const curSize = typeof cur.measurementValue === 'number' && typeof cur.measurementUnit === 'string' ? `${cur.measurementValue}${cur.measurementUnit}` : null
+      const has = (k: keyof EditInput) => Object.prototype.hasOwnProperty.call(e, k)
+      let built: shapes.FbItem
+      try {
+        built = shapes.buildItem({
+          name: has('name') ? String(e.name).trim().replace(/\s+/g, ' ') : String(cur.name ?? ''),
+          quantity: has('quantity') ? e.quantity : (typeof cur.unitQty === 'number' ? cur.unitQty : 1),
+          unit: has('unit') ? e.unit : curSize,
+          note: has('note') ? e.note : null,
+          category: has('category') ? e.category : (typeof cur.category === 'string' ? cur.category : null),
+          price: has('price') ? e.price : (typeof cur.price === 'number' ? cur.price : null),
+        } as shapes.ItemInput, list.id, this.ctx.uid, 0, now, cur.id)
+      } catch (err) {
+        if (err instanceof shapes.ShapeError) throw new ToolError('invalid_input', `edit ${n + 1}: ${err.message}`)
+        throw err
+      }
+      const base = `items/${cur.id}`
+      // The name is only rewritten when asked (a new name, a note, or a unit that is not a size and so joins the
+      // name); otherwise an old name the app wrote is kept exactly, even one add_items would have cleaned.
+      const sizeless = has('unit') && e.unit != null && e.unit !== '' && built.measurementValue === null
+      const name = has('name') || has('note') || sizeless ? built.name : String(cur.name ?? '')
+      if (name !== String(cur.name ?? '')) patch[`${base}/name`] = name
+      if (has('quantity')) patch[`${base}/unitQty`] = built.unitQty
+      if (has('unit')) { patch[`${base}/measurementValue`] = built.measurementValue; patch[`${base}/measurementUnit`] = built.measurementUnit }
+      if (has('category')) patch[`${base}/category`] = built.category
+      if (has('price')) patch[`${base}/price`] = built.price
+      patch[`${base}/updatedAt`] = now
+      const q = has('quantity') ? built.unitQty : cur.unitQty
+      const size = has('unit') ? (built.measurementValue !== null ? `${built.measurementValue}${built.measurementUnit}` : null) : curSize
+      changed.push({ id: cur.id, name, quantity: q ?? null, size, category: has('category') ? built.category : (cur.category ?? null), price: has('price') ? built.price : (cur.price ?? null) })
+    })
+    await this.user.patch(`familyGroups/${g}`, patch)
+    this.audit.count = changed.length
+    return { list: { id: list.id, name: String(list.name ?? '') }, edited: changed.length, items: changed }
+  }
+
   async addShoppingText(a: Record<string, unknown>) {
     const ref = str(a.list, 'list', MAX_REF)
     const text = a.text
@@ -413,7 +529,7 @@ export async function callTool(ctx: CallCtx, name: unknown, rawArgs: unknown, op
   try {
     if (!def) throw new ToolError('unknown_tool', `no tool ${String(name).slice(0, 40)}`)
     if (!ctx.scopes.has(def.scope)) {
-      throw new ToolError('insufficient_scope', `this connection is not allowed to ${def.scope === 'lists:read' ? 'read lists' : def.scope === 'lists:write' ? 'create lists or add items' : 'delete lists'}; change it under Connected apps in the app`)
+      throw new ToolError('insufficient_scope', `this connection is not allowed to ${def.scope === 'lists:read' ? 'read lists' : def.scope === 'lists:write' ? 'create lists or add items' : 'delete lists'}; to allow it, disconnect and connect again from Claude and tick that box (ada #16695)`)
     }
     const props = Object.keys((def.inputSchema as { properties: Record<string, unknown> }).properties)
     const a = argsOf(rawArgs, props)
@@ -424,6 +540,7 @@ export async function callTool(ctx: CallCtx, name: unknown, rawArgs: unknown, op
       case 'create_list': value = await s.createList(a); break
       case 'add_items': value = await s.addItems(str(a.list, 'list', MAX_REF), itemInputs(a.items)); break
       case 'add_shopping_text': value = await s.addShoppingText(a); break
+      case 'edit_items': value = await s.editItems(a); break
       case 'delete_list': value = await s.deleteList(a); break
     }
     result = { ok: true, value }
