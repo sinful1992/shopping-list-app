@@ -10,7 +10,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { generateKeyPairSync, webcrypto } from 'crypto';
 import {
-  asUser, asSvc, rateLimit, clientIp, conditionalUpdate, isSafeUid, DbError, SVC_UID,
+  asUser, asSvc, rateLimit, clientIp, conditionalUpdate, isSafeUid, DbError, SVC_UID, limitAnon, ANON_MAX_KEYS, __resetAnonForTests,
   __configureForTests, __serviceTokenForTests,
 } from '../db.ts';
 
@@ -195,6 +195,26 @@ describe('clientIp (right-most XFF hop)', () => {
   ])('%j → %s', (xff, want) => expect(clientIp(req(xff as any))).toBe(want));
 });
 
+describe('limitAnon (task 222 A1: memory only)', () => {
+  beforeEach(() => __resetAnonForTests());
+  const T = 1_800_000_000_000;
+  it('allows perMin calls per route+key per minute, then refuses; a new minute starts over', () => {
+    for (let i = 0; i < 3; i++) expect(limitAnon('r', 'k', 3, T + i)).toBe(true);
+    expect(limitAnon('r', 'k', 3, T + 10)).toBe(false);
+    expect(limitAnon('r', 'other', 3, T + 10)).toBe(true);
+    expect(limitAnon('r2', 'k', 3, T + 10)).toBe(true);
+    expect(limitAnon('r', 'k', 3, T + 60_000)).toBe(true);
+  });
+  it('perMin 0 refuses at once', () => expect(limitAnon('r', 'z', 0, T)).toBe(false));
+  it(`a key-rotating flood cannot evict live counters: at ${ANON_MAX_KEYS} live keys a NEW key is refused, an old one still counts`, () => {
+    for (let i = 0; i < ANON_MAX_KEYS; i++) limitAnon('r', `k${i}`, 5, T);
+    expect(limitAnon('r', 'fresh', 5, T)).toBe(false);
+    expect(limitAnon('r', 'k0', 5, T)).toBe(true);
+    // next minute: the stale keys are dropped and new keys get in again
+    expect(limitAnon('r', 'fresh', 5, T + 60_000)).toBe(true);
+  });
+});
+
 describe('the narrow service-account token (OPS-T10c)', () => {
   const realDeno = (globalThis as any).Deno;
   afterEach(() => { (globalThis as any).Deno = realDeno; });
@@ -346,9 +366,7 @@ emu('emulator (real rules)', () => {
     const busy = res.filter(r => r instanceof DbError).length;
     expect(admitted + busy).toBe(10);
     expect(admitted).toBeGreaterThanOrEqual(9);
-    const w = Math.floor(Date.now() / 60_000);
-    const rec = await asSvc().get<{ n: number }>(`connector/rate/${bucket}_${w}`)
-      ?? await asSvc().get<{ n: number }>(`connector/rate/${bucket}_${w - 1}`);
+    const rec = await asSvc().get<{ n: number }>(`connector/rate/${bucket}`);
     expect(rec!.n).toBe(admitted);
     const over = await rateLimit(bucket, admitted, 60_000);
     expect(over.ok).toBe(false);
@@ -356,16 +374,28 @@ emu('emulator (real rules)', () => {
     expect(over.retryAfterS).toBeLessThanOrEqual(60);
   });
 
-  it('rateLimit sweeps the previous window', async () => {
+  it('task 222 A-ada-1: one record per bucket across windows (the rate tree cannot grow per window)', async () => {
     let t = 1_800_000_000_000;
     __configureForTests({ dbUrl: `${EMU}?ns=${NS}`, now: () => t });
-    await rateLimit('u_sweep_m', 5, 60_000);
-    const w0 = Math.floor(t / 60_000);
+    await rateLimit('u_one_m', 5, 60_000);
+    await rateLimit('u_one_m', 5, 60_000);
     t += 60_000;
-    await rateLimit('u_sweep_m', 5, 60_000);
-    await new Promise(r => setTimeout(r, 200));
-    expect(await asSvc().get(`connector/rate/u_sweep_m_${w0}`)).toBeNull();
-    expect(await asSvc().get(`connector/rate/u_sweep_m_${w0 + 1}`)).toEqual({ n: 1, window: w0 + 1 });
+    expect((await rateLimit('u_one_m', 5, 60_000)).ok).toBe(true);
+    t += 5 * 60_000;
+    await rateLimit('u_one_m', 5, 60_000);
+    const all = await asSvc().get<Record<string, unknown>>('connector/rate');
+    expect(Object.keys(all!).filter(k => k.startsWith('u_one_m'))).toEqual(['u_one_m']);
+    expect(all!.u_one_m).toEqual({ n: 1, window: Math.floor(t / 60_000) });
+  });
+
+  it('task 222: over the limit, a flood writes nothing more in that window', async () => {
+    let t = 1_800_000_120_000;
+    __configureForTests({ dbUrl: `${EMU}?ns=${NS}`, now: () => t });
+    for (let i = 0; i < 3; i++) expect((await rateLimit('u_flood_m', 3, 60_000)).ok).toBe(true);
+    for (let i = 0; i < 5; i++) expect((await rateLimit('u_flood_m', 3, 60_000)).ok).toBe(false);
+    expect(await asSvc().get('connector/rate/u_flood_m')).toEqual({ n: 3, window: Math.floor(t / 60_000) });
+    t += 60_000;
+    expect((await rateLimit('u_flood_m', 3, 60_000)).ok).toBe(true);
   });
 
   it('a svc attempt outside connector/ never reaches the database, even with a crafted path', async () => {

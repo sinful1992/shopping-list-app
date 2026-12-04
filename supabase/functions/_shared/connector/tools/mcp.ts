@@ -1,15 +1,16 @@
 // The connector's MCP endpoint (task 220, DESIGN §2, §4.2, §7, §8; CONTRACT Interfaces A, C).
 // Stateless Streamable HTTP with JSON responses: no SSE, no sessions. One POST = one JSON-RPC message.
 //
-// Order per request: method → size cap → bearer token (verifyAccessToken, ada) → grant read (svc) →
+// Order per request: method → memory caps (route, IP) → size cap → bearer token (verifyAccessToken, ada) →
+// memory cap per uid → grant read (svc) →
 // effective scope = token ∩ grant → rate limits → JSON-RPC. Every response carries Cache-Control: no-store.
-import { asSvc, clientIp, Db, DbError, isSafeKey, isSafeUid, rateLimit } from '../db.ts'
+import { asSvc, clientIp, Db, DbError, isSafeKey, isSafeUid, limitAnon, rateLimit } from '../db.ts'
 import { callTool, SCOPES, TOOLS, toolsFor } from './service.ts'
 
 export const MAX_BODY = 64 * 1024
 export const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26']
 export const LAST_USED_EVERY_MS = 5 * 60_000
-export const LIMITS = { uidPerMin: 60, uidPerDay: 1000, ipPerMin: 120 }
+export const LIMITS = { uidPerMin: 60, uidPerDay: 1000, ipPerMin: 120, routePerMin: 3000, uidAnyPerMin: 240 }
 export const SERVER_INFO = { name: 'shopping-list', title: 'Shopping List', version: '1.0.0' }
 
 export interface VerifiedClaims { sub: string; gid: string; client_id: string; scope: string }
@@ -83,11 +84,12 @@ export function createHandler(deps: McpDeps): (req: Request) => Promise<Response
     try {
       if (req.method !== 'POST') return json(405, { error: 'method_not_allowed' }, { Allow: 'POST' })
 
-      // Per-IP limit before anything else costs work (DESIGN §7).
-      const ip = clientIp(req)
-      const ipHash = (await uidTag(ip)).slice(0, 8)
-      const ipr = await rate(`ip_${ipHash}_m`, LIMITS.ipPerMin, 60_000)
-      if (!ipr.ok) return json(429, { error: 'rate_limited' }, { 'Retry-After': String(ipr.retryAfterS) })
+      // Before anything costs work: per-IP and whole-route caps in this isolate's memory. No database write
+      // happens for a caller until its token has verified (task 222 A1/A-ada-1).
+      const retry = String(60 - Math.floor((now() % 60_000) / 1000))
+      if (!limitAnon('mcp', '*', LIMITS.routePerMin, now()) || !limitAnon('mcp', clientIp(req), LIMITS.ipPerMin, now())) {
+        return json(429, { error: 'rate_limited' }, { 'Retry-After': retry })
+      }
 
       const body = await readCapped(req)
       if (body === null) return json(413, { error: 'payload_too_large' })
@@ -103,6 +105,8 @@ export function createHandler(deps: McpDeps): (req: Request) => Promise<Response
         return unauthorized('invalid_token')
       }
       if (!isSafeUid(claims.sub) || !isSafeKey(claims.gid)) return unauthorized('invalid_token')
+      // Every method reads the grant; cap one account's calls of any kind in memory before that read (task 222).
+      if (!limitAnon('mcp-uid', claims.sub, LIMITS.uidAnyPerMin, now())) return json(429, { error: 'rate_limited' }, { 'Retry-After': retry })
 
       // The grant decides, on every call: Disconnect or an untick takes effect at once (RS-T3c/e, T15).
       const svc = deps.svc ?? asSvc()

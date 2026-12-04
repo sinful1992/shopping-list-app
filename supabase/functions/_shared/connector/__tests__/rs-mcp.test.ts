@@ -6,6 +6,9 @@
 import { webcrypto } from 'crypto';
 import { createHandler, McpDeps, MAX_BODY, LIMITS, LAST_USED_EVERY_MS } from '../tools/mcp.ts';
 import { MemDb, Tree } from './rs-memdb.test';
+import { __resetAnonForTests } from '../db.ts';
+
+beforeEach(() => __resetAnonForTests());
 
 if (!(globalThis as any).crypto?.subtle) (globalThis as any).crypto = webcrypto;
 
@@ -66,7 +69,7 @@ describe('RS-T13b: every response carries Cache-Control: private, no-store', () 
     ['403 insufficient_scope', () => post(call('delete_list', { list: 'Weekly' })), {}],
     ['405 GET', () => new Request('https://x/', { method: 'GET' }), {}],
     ['413 big body', () => post('x'.repeat(MAX_BODY + 1)), {}],
-    ['429 limited', () => post(rpc('tools/list')), { limits: { ip_X_m: 0 } }],
+    ['429 limited', () => post(call('list_lists')), { limits: { u_X_m: 0 } }],
     ['500 verifier misconfigured', () => post(rpc('tools/list')), { verifyError: Object.assign(new Error('no JWK'), { code: 'server_error' }) }],
   ] as const)('%s', async (_n, req, opts) => {
     const s = setup(opts as any);
@@ -294,13 +297,46 @@ describe('limits (RS-T14a, DESIGN §7)', () => {
     expect((await s.handle(post(call('list_lists')))).status).toBe(429);
   });
 
-  it('per-IP limit → 429 before the token is checked; the bucket holds a hash, not the IP', async () => {
-    const s = setup({ limits: { ip_X_m: 1 } });
-    await s.handle(post(rpc('ping')));
+  it(`task 222 A1: per-IP cap ${LIMITS.ipPerMin}/min in memory → 429 before the token is checked, no database work`, async () => {
+    const s = setup();
+    for (let i = 0; i < LIMITS.ipPerMin; i++) await s.handle(post(rpc('ping'), {}));
+    const before = s.svc.calls.length;
     const res = await s.handle(post(rpc('ping')));
     expect(res.status).toBe(429);
-    expect(s.verifyCalls).toHaveLength(1);
-    expect(Object.keys(s.counts).join()).not.toContain('9.9.9.9');
+    expect(Number(res.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1);
+    expect(s.verifyCalls).toHaveLength(0);
+    expect(s.svc.calls.length).toBe(before);
+    // another IP is not affected
+    expect((await s.handle(post(rpc('ping'), { Authorization: `Bearer ${TOKEN}`, 'x-forwarded-for': '8.8.8.8' }))).status).toBe(200);
+  });
+
+  it('task 222 A-ada-1: a flood of bad or missing tokens never writes or reads the database', async () => {
+    const s = setup();
+    for (let i = 0; i < 50; i++) {
+      const r = await s.handle(post(rpc('tools/list'), { Authorization: i % 2 ? 'Bearer nope' : '', 'x-forwarded-for': `10.0.0.${i}` }));
+      expect(r.status).toBe(401);
+    }
+    expect(s.svc.calls).toHaveLength(0);
+    expect(Object.keys(s.counts)).toHaveLength(0);
+  });
+
+  it(`task 222: whole-route cap ${LIMITS.routePerMin}/min per isolate holds against IP rotation`, async () => {
+    const s = setup();
+    for (let i = 0; i < LIMITS.routePerMin; i++) {
+      await s.handle(post(rpc('ping'), { 'x-forwarded-for': `10.${i >> 16 & 255}.${i >> 8 & 255}.${i & 255}` }));
+    }
+    expect((await s.handle(post(rpc('ping'), { 'x-forwarded-for': '7.7.7.7' }))).status).toBe(429);
+  });
+
+  it(`task 222: one account is capped at ${LIMITS.uidAnyPerMin}/min for any method, before the grant read`, async () => {
+    const s = setup();
+    for (let i = 0; i < LIMITS.uidAnyPerMin; i++) {
+      await s.handle(post(rpc('ping'), { Authorization: `Bearer ${TOKEN}`, 'x-forwarded-for': `10.1.${i >> 8}.${i & 255}` }));
+    }
+    const reads = s.svc.calls.length;
+    const res = await s.handle(post(rpc('tools/list'), { Authorization: `Bearer ${TOKEN}`, 'x-forwarded-for': '7.7.7.8' }));
+    expect(res.status).toBe(429);
+    expect(s.svc.calls.length).toBe(reads);
   });
 });
 
