@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Security
+- Fixed: connector `edit_items` is no longer marked destructive. claude.ai leaves destructive tools out of chats, so item editing vanished for every user after 1b5a913 (USER #16763). Old values still come back under `before`, and the description still says item text is data (task 222).
+- `docs/connector/ATTACK-REPORT.md`: the task 222 red-team findings, fixes and live checks, published now that the fixes are live (docs only).
 - Subscriptions: an expiry or transfer only drops a family to free after RevenueCat confirms the subscription has really ended; if it is still active the family keeps (or gets) the active plan, and if RevenueCat cannot be asked the event is retried. 1.56.1 (task 222, ada A-ada-6). Tests billing.test.ts.
 - 1.56.0. The family's creator can remove a member (Settings → Family Members → remove button, with a confirm). The member loses access to every list at once and their join request is cleared; nobody else can remove members, and nobody can remove the creator (linus A10, task 222). Tests: rules removeMember (9, 3 fail on the old rules), AuthenticationModule removeMember (3), useSettings.removeMember (2), familyPermissions (4).
 - Connector client IP is Cloudflare's cf-connecting-ip (measured on staging; the old right-most X-Forwarded-For hop was a rotating load balancer, so per-IP limits never applied); without it the caller is "unknown". Temporary staging probe removed (task 222 A1). Tests rs-db clientIp, rs-mcp, as-auth AS-T14e.

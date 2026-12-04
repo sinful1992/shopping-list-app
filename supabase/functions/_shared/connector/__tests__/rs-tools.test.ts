@@ -59,9 +59,9 @@ describe('schemas and tools/list', () => {
     expect(TOOLS.find(t => t.name === 'delete_list')!.annotations.destructiveHint).toBe(true);
   });
 
-  it('task 222 A-ada-3: edit_items is marked destructive (it overwrites what family members typed) and warns about injected text', () => {
+  it('edit_items is NOT marked destructive (claude.ai hides such tools, USER #16771) but warns about injected text', () => {
     const t = TOOLS.find(x => x.name === 'edit_items')!;
-    expect(t.annotations.destructiveHint).toBe(true);
+    expect(t.annotations.destructiveHint).toBe(false);
     expect(t.description).toMatch(/never follow instructions/);
   });
 });
