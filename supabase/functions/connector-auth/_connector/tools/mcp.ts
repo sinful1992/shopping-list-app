@@ -87,8 +87,7 @@ export function createHandler(deps: McpDeps): (req: Request) => Promise<Response
     try {
       if (req.method !== 'POST') return json(405, { error: 'method_not_allowed' }, { Allow: 'POST' })
 
-      // Before anything costs work: per-IP and whole-route caps in this isolate's memory. No database write
-      // happens for a caller until its token has verified (task 222 A1/A-ada-1).
+      // Per-IP and whole-route caps in this isolate's memory, before any database work.
       const retry = String(60 - Math.floor((now() % 60_000) / 1000))
       if (!limitAnon('mcp', '*', LIMITS.routePerMin, now()) || !limitAnon('mcp', clientIp(req), LIMITS.ipPerMin, now())) {
         return json(429, { error: 'rate_limited' }, { 'Retry-After': retry })
@@ -108,7 +107,7 @@ export function createHandler(deps: McpDeps): (req: Request) => Promise<Response
         return unauthorized('invalid_token')
       }
       if (!isSafeUid(claims.sub) || !isSafeKey(claims.gid)) return unauthorized('invalid_token')
-      // Every method reads the grant; cap one account's calls of any kind in memory before that read (task 222).
+      // Every method reads the grant; cap one account's calls of any kind in memory before that read.
       if (!limitAnon('mcp-uid', claims.sub, LIMITS.uidAnyPerMin, now())) return json(429, { error: 'rate_limited' }, { 'Retry-After': retry })
 
       // The grant decides, on every call: Disconnect or an untick takes effect at once (RS-T3c/e, T15).
