@@ -71,7 +71,9 @@ export function createHandler(deps: McpDeps): (req: Request) => Promise<Response
   const rate = deps.rate ?? rateLimit
   const log = deps.log ?? ((l: Record<string, unknown>) => console.log(JSON.stringify(l)))
   // offline_access too: a client that copies the hint must still get a refresh token (ada #16547)
-  const scopeHint = 'lists:read lists:write offline_access'
+  // lists:delete too: the consent page offers only what the client asks for, and claude.ai copies this hint, so
+  // without it delete could never be granted (USER #16684). Its box is never pre-ticked (consent page).
+  const scopeHint = 'lists:read lists:write lists:delete offline_access'
   const challenge = (error?: string, extraScope?: string) =>
     `Bearer resource_metadata="${deps.resourceMetadataUrl}", scope="${extraScope ?? scopeHint}"${error ? `, error="${error}"` : ''}`
   const unauthorized = (error?: string) =>
