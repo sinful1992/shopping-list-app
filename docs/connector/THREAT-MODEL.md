@@ -43,20 +43,6 @@ local process on a Claude Code user's machine. H. Someone who compromised our se
 | T20 | **Malformed MCP input** (A, D): oversized strings, odd unicode, prototype keys, bad ids | 219's `shapes.ts` validation + `isSafeKey`; JSON schema per tool; unknown fields refused. | RS | RS-T20a: names of 101 chars, `__proto__` keys, ids with `/.#$[]`, control characters, empty arrays, non-JSON → clean errors, nothing written |
 | T21 | **One consent silently breaks another** (two Claude accounts or devices on one app user), or grants pile up | One grant per consent, at most 5 per user, the oldest revoked by a 6th; each shown in Connected apps. | AS, APP | AS-T21a: two consents → two grants, both tokens work; AS-T21b: 6th consent → oldest grant and its refresh record gone |
 
-## Residual risks (accepted, stated to USER)
+## Residual risks
 
-- T10: anyone holding the connector's database key or controlling its functions can act as any user. This is inherent to a hosted connector.
-  We limit it but can't remove it.
-- T10 also: the narrow key limits a leak of the connector's own secret, but someone who compromises the Supabase
-  project itself also reaches the existing full-power `FIREBASE_SERVICE_ACCOUNT` that the app's notification
-  functions already keep there. That risk exists today, independent of the connector.
-- Disconnect from Claude alone leaves a dormant grant for up to 30 days. The tokens exist only in Claude's
-  storage. The user can remove the grant in the app.
-- An app user who grants `lists:write` lets Claude add items that every family member sees. That is the
-  intended feature; the audit log shows who did it.
-- The 5-grants-per-user cap is read-then-write: two consents finishing at the same moment can leave 6 grants
-  (ada #16550). Each extra grant is still a real consent by that user, scoped and revocable; the next consent
-  trims back to 5.
-- Activity-log entries written by connector-auth (connect, permissions, disconnect, revocations) are trimmed to
-  1,000 / 90 days by the resource server's sweep, so a user who only connects and never calls a tool keeps them
-  until their next tool call. They hold no item contents.
+Tracked privately.
