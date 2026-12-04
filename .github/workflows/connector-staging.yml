@@ -154,6 +154,7 @@ jobs:
           echo "$h" | head -1 | grep -q ' 401'
           echo "$h" | grep -qi "^www-authenticate: Bearer resource_metadata=\"$ISSUER/.well-known/oauth-protected-resource\""
           echo "$h" | grep -qi '^cache-control: private, no-store'
+          sh e2e/connector/client-check.sh "$ISSUER" "$FUNCTIONS_BASE/connector-auth-staging" "$FUNCTIONS_BASE/connector-mcp-staging"
           echo "staging OK: MCP URL $FUNCTIONS_BASE/connector-mcp-staging"
 
       - name: Clean up

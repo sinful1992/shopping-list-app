@@ -65,6 +65,8 @@ jobs:
             --data '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' "$FUNCTIONS_BASE/connector-mcp")
           echo "$h" | head -1 | grep -q ' 401'
           echo "$h" | grep -qi "^www-authenticate: Bearer resource_metadata=\"$issuer/.well-known/oauth-protected-resource\""
+          # Both Claude clients are let in (a stale CONNECTOR_CLIENTS secret fails here, ada #16655).
+          sh e2e/connector/client-check.sh "$issuer" "$FUNCTIONS_BASE/connector-auth" "$FUNCTIONS_BASE/connector-mcp"
           echo "production connector OK: $FUNCTIONS_BASE/connector-mcp"
 
       - name: Clean up
