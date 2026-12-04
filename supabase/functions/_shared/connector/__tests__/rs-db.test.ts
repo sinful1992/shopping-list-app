@@ -180,19 +180,24 @@ describe('conditionalUpdate', () => {
   });
 });
 
-describe('clientIp (right-most XFF hop)', () => {
-  const req = (xff?: string) => new Request('https://x/', { headers: xff === undefined ? {} : { 'x-forwarded-for': xff } });
+describe('clientIp (task 222: cf-connecting-ip only)', () => {
+  const req = (h: Record<string, string>) => new Request('https://x/', { headers: h });
   it.each([
-    ['1.2.3.4', '1.2.3.4'],
-    ['6.6.6.6, 1.2.3.4', '1.2.3.4'],
-    ['forged, 6.6.6.6 ,  1.2.3.4 ', '1.2.3.4'],
-    ['2001:db8::1', '2001:db8::1'],
-    ['1.2.3.4,', '1.2.3.4'],
-    [undefined, 'unknown'],
-    ['', 'unknown'],
-    ['1.2.3.4, <script>', 'unknown'],
-    ['x'.repeat(100), 'unknown'],
-  ])('%j → %s', (xff, want) => expect(clientIp(req(xff as any))).toBe(want));
+    // what Supabase delivered on staging: caller twice, then a rotating AWS balancer
+    [{ 'cf-connecting-ip': '51.1.2.3', 'x-forwarded-for': '51.1.2.3,51.1.2.3, 3.2.48.215' }, '51.1.2.3'],
+    [{ 'cf-connecting-ip': '51.1.2.3', 'x-forwarded-for': '51.1.2.3,51.1.2.3, 99.82.169.174' }, '51.1.2.3'],
+    [{ 'cf-connecting-ip': '2001:db8::1' }, '2001:db8::1'],
+    [{ 'cf-connecting-ip': ' 51.1.2.3 ' }, '51.1.2.3'],
+    [{ 'x-forwarded-for': '51.1.2.3, 3.2.48.215' }, 'unknown'], // no Cloudflare header: XFF is never trusted
+    [{ 'cf-connecting-ip': '<script>', 'x-forwarded-for': '51.1.2.3' }, 'unknown'],
+    [{ 'cf-connecting-ip': 'x'.repeat(100) }, 'unknown'],
+    [{ 'x-forwarded-for': 'forged, 1.2.3.4' }, 'unknown'],
+    [{}, 'unknown'],
+  ])('%j → %s', (h, want) => expect(clientIp(req(h as any))).toBe(want));
+  it('the rotating balancer hop (the old right-most choice) is never the answer', () => {
+    const ips = ['3.2.48.215', '3.2.48.213', '99.82.169.174'].map(lb => clientIp(req({ 'cf-connecting-ip': '51.1.2.3', 'x-forwarded-for': '51.1.2.3,51.1.2.3, ' + lb })));
+    expect(new Set(ips)).toEqual(new Set(['51.1.2.3']));
+  });
 });
 
 describe('limitAnon (task 222 A1: memory only)', () => {

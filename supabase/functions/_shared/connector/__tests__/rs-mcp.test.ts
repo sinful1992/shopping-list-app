@@ -55,7 +55,7 @@ function setup(o: { scope?: string; grantScopes?: Record<string, boolean>; claim
 let nextId = 1;
 const post = (body: unknown, headers: Record<string, string> = { Authorization: `Bearer ${TOKEN}` }) =>
   new Request('https://x.supabase.co/functions/v1/connector-mcp', {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '9.9.9.9', ...headers },
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '9.9.9.9', ...headers },
     body: typeof body === 'string' ? body : JSON.stringify(body),
   });
 const rpc = (method: string, params?: unknown) => ({ jsonrpc: '2.0', id: nextId++, method, ...(params === undefined ? {} : { params }) });
@@ -307,13 +307,13 @@ describe('limits (RS-T14a, DESIGN §7)', () => {
     expect(s.verifyCalls).toHaveLength(0);
     expect(s.svc.calls.length).toBe(before);
     // another IP is not affected
-    expect((await s.handle(post(rpc('ping'), { Authorization: `Bearer ${TOKEN}`, 'x-forwarded-for': '8.8.8.8' }))).status).toBe(200);
+    expect((await s.handle(post(rpc('ping'), { Authorization: `Bearer ${TOKEN}`, 'cf-connecting-ip': '8.8.8.8' }))).status).toBe(200);
   });
 
   it('task 222 A-ada-1: a flood of bad or missing tokens never writes or reads the database', async () => {
     const s = setup();
     for (let i = 0; i < 50; i++) {
-      const r = await s.handle(post(rpc('tools/list'), { Authorization: i % 2 ? 'Bearer nope' : '', 'x-forwarded-for': `10.0.0.${i}` }));
+      const r = await s.handle(post(rpc('tools/list'), { Authorization: i % 2 ? 'Bearer nope' : '', 'cf-connecting-ip': `10.0.0.${i}` }));
       expect(r.status).toBe(401);
     }
     expect(s.svc.calls).toHaveLength(0);
@@ -323,18 +323,18 @@ describe('limits (RS-T14a, DESIGN §7)', () => {
   it(`task 222: whole-route cap ${LIMITS.routePerMin}/min per isolate holds against IP rotation`, async () => {
     const s = setup();
     for (let i = 0; i < LIMITS.routePerMin; i++) {
-      await s.handle(post(rpc('ping'), { 'x-forwarded-for': `10.${i >> 16 & 255}.${i >> 8 & 255}.${i & 255}` }));
+      await s.handle(post(rpc('ping'), { 'cf-connecting-ip': `10.${i >> 16 & 255}.${i >> 8 & 255}.${i & 255}` }));
     }
-    expect((await s.handle(post(rpc('ping'), { 'x-forwarded-for': '7.7.7.7' }))).status).toBe(429);
+    expect((await s.handle(post(rpc('ping'), { 'cf-connecting-ip': '7.7.7.7' }))).status).toBe(429);
   });
 
   it(`task 222: one account is capped at ${LIMITS.uidAnyPerMin}/min for any method, before the grant read`, async () => {
     const s = setup();
     for (let i = 0; i < LIMITS.uidAnyPerMin; i++) {
-      await s.handle(post(rpc('ping'), { Authorization: `Bearer ${TOKEN}`, 'x-forwarded-for': `10.1.${i >> 8}.${i & 255}` }));
+      await s.handle(post(rpc('ping'), { Authorization: `Bearer ${TOKEN}`, 'cf-connecting-ip': `10.1.${i >> 8}.${i & 255}` }));
     }
     const reads = s.svc.calls.length;
-    const res = await s.handle(post(rpc('tools/list'), { Authorization: `Bearer ${TOKEN}`, 'x-forwarded-for': '7.7.7.8' }));
+    const res = await s.handle(post(rpc('tools/list'), { Authorization: `Bearer ${TOKEN}`, 'cf-connecting-ip': '7.7.7.8' }));
     expect(res.status).toBe(429);
     expect(s.svc.calls.length).toBe(reads);
   });

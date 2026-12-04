@@ -302,14 +302,17 @@ export function limitAnon(route: string, key: string, perMin: number, nowMs: num
 export function __resetAnonForTests(): void { _anon.clear() }
 
 /**
- * The client IP for limitAnon. PLACEHOLDER until the staging header probe (task 222 A1): the right-most
- * X-Forwarded-For hop was shown NOT to be stable on Supabase (200 calls in one window from one machine were
- * never limited). 'unknown' when absent or not IP-shaped.
+ * The client IP for limitAnon (task 222 A1, staging probe 4 Dec on connector-mcp-staging). Supabase sits behind
+ * Cloudflare: cf-connecting-ip is the caller's address and a caller cannot set it (Cloudflare refuses the request,
+ * error 1000). X-Forwarded-For arrives as "<client>,<client>, <rotating AWS balancer>": the old right-most choice
+ * was the balancer and never stable. XFF is NOT used as a fallback (ada #16736): its first hop is client-written
+ * wherever a path skips Cloudflare, so a missing cf-connecting-ip means 'unknown' (one shared bucket; the
+ * whole-route cap still holds).
  */
 export function clientIp(req: Request): string {
-  const hops = (req.headers.get('x-forwarded-for') || '').split(',').map(s => s.trim()).filter(Boolean)
-  const ip = hops[hops.length - 1] || ''
-  return /^[0-9a-fA-F:.]{2,45}$/.test(ip) ? ip : 'unknown'
+  const ok = (v: string) => /^[0-9a-fA-F:.]{2,45}$/.test(v)
+  const cf = (req.headers.get('cf-connecting-ip') || '').trim()
+  return ok(cf) ? cf : 'unknown'
 }
 
 /** @internal test seam: point at the emulator (or a fake fetch) and forget cached tokens. */

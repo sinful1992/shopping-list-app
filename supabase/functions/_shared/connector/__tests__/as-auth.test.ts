@@ -833,13 +833,14 @@ describe('T13/T14 leaks, headers, limits', () => {
     expect(Object.keys(e.tree.connector.pending)).toHaveLength(10);
   });
 
-  it('AS-T14e: a forged leading X-Forwarded-For does not change the IP bucket', async () => {
+  it('AS-T14e (task 222 probe): cf-connecting-ip decides the IP bucket; a forged XFF adds none; two cf IPs → two buckets', async () => {
     const e = await setup();
-    await e.postJson('start', {}, { 'x-forwarded-for': '1.2.3.4, 10.0.0.2' });
-    await e.postJson('start', {}, { 'x-forwarded-for': '5.6.7.8, 10.0.0.2' });
-    const ipBuckets = Object.keys(e.counts).filter(k => k.startsWith('ip_'));
-    expect(ipBuckets).toEqual(['ip_10.0.0.2']); // the hop Supabase appends, never the client's own entries
-    expect(e.counts[ipBuckets[0]]).toBe(2);
+    await e.postJson('start', {}, { 'cf-connecting-ip': '51.1.2.3', 'x-forwarded-for': '1.2.3.4, 3.2.48.215' });
+    await e.postJson('start', {}, { 'cf-connecting-ip': '51.1.2.3', 'x-forwarded-for': '5.6.7.8, 99.82.169.174' });
+    await e.postJson('start', {}, { 'cf-connecting-ip': '51.9.9.9' });
+    const ipBuckets = Object.keys(e.counts).filter(k => k.startsWith('ip_')).sort();
+    expect(ipBuckets).toEqual(['ip_51.1.2.3', 'ip_51.9.9.9']);
+    expect(e.counts['ip_51.1.2.3']).toBe(2);
   });
 
   it('A2 (task 222): a flood of unsigned calls to every route writes nothing to the database and is capped in memory', async () => {
