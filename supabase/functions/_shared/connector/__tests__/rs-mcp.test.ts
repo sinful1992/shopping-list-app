@@ -1,5 +1,5 @@
 /**
- * Task 220, resource server: the MCP endpoint (tools/mcp.ts). IDs refer to docs/connector/THREAT-MODEL.md.
+ * Task 220, resource server: the MCP endpoint (tools/mcp.ts). IDs refer to the private threat model.
  * The token verifier is a stand-in here (ada's as-tokens tests cover signatures, alg, kid, iss, aud, exp);
  * these tests cover what the RS decides after it: grant, effective scope, limits, headers, JSON-RPC.
  */
@@ -297,7 +297,7 @@ describe('limits (RS-T14a, DESIGN §7)', () => {
     expect((await s.handle(post(call('list_lists')))).status).toBe(429);
   });
 
-  it(`task 222 A1: per-IP cap ${LIMITS.ipPerMin}/min in memory → 429 before the token is checked, no database work`, async () => {
+  it(`per-IP cap ${LIMITS.ipPerMin}/min in memory → 429 before the token is checked, no database work`, async () => {
     const s = setup();
     for (let i = 0; i < LIMITS.ipPerMin; i++) await s.handle(post(rpc('ping'), {}));
     const before = s.svc.calls.length;
@@ -310,7 +310,7 @@ describe('limits (RS-T14a, DESIGN §7)', () => {
     expect((await s.handle(post(rpc('ping'), { Authorization: `Bearer ${TOKEN}`, 'cf-connecting-ip': '8.8.8.8' }))).status).toBe(200);
   });
 
-  it('task 222 A-ada-1: a flood of bad or missing tokens never writes or reads the database', async () => {
+  it('bad or missing tokens never write or read the database', async () => {
     const s = setup();
     for (let i = 0; i < 50; i++) {
       const r = await s.handle(post(rpc('tools/list'), { Authorization: i % 2 ? 'Bearer nope' : '', 'cf-connecting-ip': `10.0.0.${i}` }));
@@ -320,7 +320,7 @@ describe('limits (RS-T14a, DESIGN §7)', () => {
     expect(Object.keys(s.counts)).toHaveLength(0);
   });
 
-  it(`task 222: whole-route cap ${LIMITS.routePerMin}/min per isolate holds against IP rotation`, async () => {
+  it(`whole-route cap ${LIMITS.routePerMin}/min per isolate holds across IPs`, async () => {
     const s = setup();
     for (let i = 0; i < LIMITS.routePerMin; i++) {
       await s.handle(post(rpc('ping'), { 'cf-connecting-ip': `10.${i >> 16 & 255}.${i >> 8 & 255}.${i & 255}` }));
@@ -328,7 +328,7 @@ describe('limits (RS-T14a, DESIGN §7)', () => {
     expect((await s.handle(post(rpc('ping'), { 'cf-connecting-ip': '7.7.7.7' }))).status).toBe(429);
   });
 
-  it(`task 222: one account is capped at ${LIMITS.uidAnyPerMin}/min for any method, before the grant read`, async () => {
+  it(`one account is capped at ${LIMITS.uidAnyPerMin}/min for any method, before the grant read`, async () => {
     const s = setup();
     for (let i = 0; i < LIMITS.uidAnyPerMin; i++) {
       await s.handle(post(rpc('ping'), { Authorization: `Bearer ${TOKEN}`, 'cf-connecting-ip': `10.1.${i >> 8}.${i & 255}` }));

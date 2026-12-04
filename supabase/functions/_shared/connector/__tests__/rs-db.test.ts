@@ -1,6 +1,6 @@
 /**
  * Task 220, resource server: the connector's database client (db.ts).
- * IDs refer to docs/connector/THREAT-MODEL.md.
+ * IDs refer to the private threat model.
  *
  * Unit tests run everywhere with a fake fetch. The "emulator" suite runs against a real RTDB emulator when
  * CONNECTOR_EMULATOR_URL is set (e.g. http://127.0.0.1:9000), with the app's real rules plus the connector
@@ -180,10 +180,9 @@ describe('conditionalUpdate', () => {
   });
 });
 
-describe('clientIp (task 222: cf-connecting-ip only)', () => {
+describe('clientIp (cf-connecting-ip only)', () => {
   const req = (h: Record<string, string>) => new Request('https://x/', { headers: h });
   it.each([
-    // what Supabase delivered on staging: caller twice, then a rotating AWS balancer
     [{ 'cf-connecting-ip': '51.1.2.3', 'x-forwarded-for': '51.1.2.3,51.1.2.3, 3.2.48.215' }, '51.1.2.3'],
     [{ 'cf-connecting-ip': '51.1.2.3', 'x-forwarded-for': '51.1.2.3,51.1.2.3, 99.82.169.174' }, '51.1.2.3'],
     [{ 'cf-connecting-ip': '2001:db8::1' }, '2001:db8::1'],
@@ -194,13 +193,13 @@ describe('clientIp (task 222: cf-connecting-ip only)', () => {
     [{ 'x-forwarded-for': 'forged, 1.2.3.4' }, 'unknown'],
     [{}, 'unknown'],
   ])('%j → %s', (h, want) => expect(clientIp(req(h as any))).toBe(want));
-  it('the rotating balancer hop (the old right-most choice) is never the answer', () => {
+  it('a later X-Forwarded-For hop is never the answer', () => {
     const ips = ['3.2.48.215', '3.2.48.213', '99.82.169.174'].map(lb => clientIp(req({ 'cf-connecting-ip': '51.1.2.3', 'x-forwarded-for': '51.1.2.3,51.1.2.3, ' + lb })));
     expect(new Set(ips)).toEqual(new Set(['51.1.2.3']));
   });
 });
 
-describe('limitAnon (task 222 A1: memory only)', () => {
+describe('limitAnon (memory only)', () => {
   beforeEach(() => __resetAnonForTests());
   const T = 1_800_000_000_000;
   it('allows perMin calls per route+key per minute, then refuses; a new minute starts over', () => {
@@ -211,7 +210,7 @@ describe('limitAnon (task 222 A1: memory only)', () => {
     expect(limitAnon('r', 'k', 3, T + 60_000)).toBe(true);
   });
   it('perMin 0 refuses at once', () => expect(limitAnon('r', 'z', 0, T)).toBe(false));
-  it(`a key-rotating flood cannot evict live counters: at ${ANON_MAX_KEYS} live keys a NEW key is refused, an old one still counts`, () => {
+  it(`new keys cannot evict live counters: at ${ANON_MAX_KEYS} live keys a NEW key is refused, an old one still counts`, () => {
     for (let i = 0; i < ANON_MAX_KEYS; i++) limitAnon('r', `k${i}`, 5, T);
     expect(limitAnon('r', 'fresh', 5, T)).toBe(false);
     expect(limitAnon('r', 'k0', 5, T)).toBe(true);
@@ -379,7 +378,7 @@ emu('emulator (real rules)', () => {
     expect(over.retryAfterS).toBeLessThanOrEqual(60);
   });
 
-  it('task 222 A-ada-1: one record per bucket across windows (the rate tree cannot grow per window)', async () => {
+  it('one record per bucket across windows', async () => {
     let t = 1_800_000_000_000;
     __configureForTests({ dbUrl: `${EMU}?ns=${NS}`, now: () => t });
     await rateLimit('u_one_m', 5, 60_000);
@@ -393,7 +392,7 @@ emu('emulator (real rules)', () => {
     expect(all!.u_one_m).toEqual({ n: 1, window: Math.floor(t / 60_000) });
   });
 
-  it('task 222: over the limit, a flood writes nothing more in that window', async () => {
+  it('over the limit, nothing more is written in that window', async () => {
     let t = 1_800_000_120_000;
     __configureForTests({ dbUrl: `${EMU}?ns=${NS}`, now: () => t });
     for (let i = 0; i < 3; i++) expect((await rateLimit('u_flood_m', 3, 60_000)).ok).toBe(true);

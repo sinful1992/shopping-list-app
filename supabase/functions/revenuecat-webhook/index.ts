@@ -117,7 +117,7 @@ const billingDb: BillingDb = {
 }
 
 /**
- * The tier `uid` still pays for according to RevenueCat right now, or null (task 222 A-ada-6). Throws when RevenueCat
+ * The tier `uid` still pays for according to RevenueCat right now, or null. Throws when RevenueCat
  * cannot be asked: the webhook then answers 500 and RevenueCat retries, rather than downgrading on a guess.
  */
 async function stillActiveTier(uid: string): Promise<string | null> {
@@ -148,8 +148,7 @@ const TIER_UPGRADE_EVENTS = new Set([
 
 /**
  * The family of a RevenueCat user, or null. The app user id is client-chosen (Purchases.logIn), so it must be a
- * plain uid before it goes into a path, and the stored group id a plain key (task 222 A5): otherwise
- * "attackerUid/x" would read a value the attacker wrote under their own user node and retier another family.
+ * plain uid before it goes into a path, and the stored group id a plain key.
  */
 async function lookupFamilyGroupId(appUserId: unknown): Promise<string | null> {
   if (!isSafeUid(appUserId)) {
@@ -243,7 +242,7 @@ serve(async (req) => {
   console.log(`Webhook event: id=${eventId}, type=${type}, user=${app_user_id}, product=${product_id}`)
 
   // Without a usable time the tierUpdatedAt ratchet cannot order events (an undefined time would drop the
-  // ratchet from the PATCH and let a stale event win): acknowledge and write nothing (task 222 A5).
+  // ratchet from the PATCH and let a stale event win): acknowledge and write nothing.
   if (!isEventTime(event_timestamp_ms)) {
     console.warn(`Webhook event ${eventId} has no usable event_timestamp_ms — skipping`)
     return new Response('OK', { status: 200 })
@@ -275,7 +274,7 @@ serve(async (req) => {
         return new Response('OK', { status: 200 })
       }
 
-      // Bound to this family; a family it paid for before is released (task 222 A9).
+      // Bound to this family; a family it paid for before is released.
       await bindSubscription(billingDb, app_user_id, familyGroupId, newTier, event_timestamp_ms)
       return new Response('OK', { status: 200 })
     }
@@ -303,7 +302,7 @@ serve(async (req) => {
     }
 
     if (type === 'EXPIRATION') {
-      // The family the subscription was bound to, not just the payer's current one (task 222 A9).
+      // The family the subscription was bound to, not just the payer's current one.
       const familyGroupId = isSafeUid(app_user_id)
         ? await endSubscription(billingDb, app_user_id, await lookupFamilyGroupId(app_user_id), event_timestamp_ms,
           await stillActiveTier(app_user_id))

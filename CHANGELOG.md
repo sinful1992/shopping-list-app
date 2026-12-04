@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Security
+- Connector design notes are kept outside the repo.
+- 1.56.2: code comments and test names tidied (no behaviour change).
 - Security hardening of the connector, database rules, payments and server functions; details are kept private (1.55.4 to 1.56.1).
 - 1.56.0: the family creator can remove a member (Settings → Family Members).
 - Connector `edit_items` returns the old values of each edited item, so an edit can be undone.

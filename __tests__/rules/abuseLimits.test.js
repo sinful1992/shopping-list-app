@@ -1,10 +1,5 @@
 /**
- * Task 222, A-ada-2: size and shape limits.
- *
- * Attack: any free sign-up can write megabyte strings into the database, and a stranger can write a join
- * request with any payload under ANY family whose id they know (the victim family's phones download it).
- * RTDB rules cannot count records or total bytes, so this caps each text field and closes the shape of the
- * records a stranger can write (joinRequests, invitations). The "still allowed" cases are the app's own writes.
+ * Size and shape limits on database writes. The "still allowed" cases are the app's own writes.
  *
  * Run with `npm run test:rules`.
  */
@@ -54,15 +49,15 @@ const receiptData = () => ({
   discounts: [{ description: 'Clubcard Price', amount: -1.25, type: 'loyalty', lineIndex: 4 }],
   vatBreakdown: [{ code: 'A', rate: 0, salesAmount: 100, vatAmount: 0 }, { code: 'B', rate: 20, salesAmount: 23.45, vatAmount: 3.91 }],
 });
-/** 1 MB in one write, nested so no single string is over the cap (linus #16729). */
+/** 1 MB in one write, nested so no single string is over the cap. */
 const DEEP = { deep: Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`k${i}`, 'y'.repeat(1999)])) };
 
-describe('joinRequests: a stranger writes into someone else\'s family', () => {
+describe('joinRequests', () => {
   const REQ = `/familyGroups/${GROUP}/joinRequests/${MAL}`;
   it('refuses a huge displayName', async () => {
     await assertFails(set(ref(mal(), REQ), makeJoinRequest(MAL, GROUP, MAL_EMAIL, HUGE)));
   });
-  it('refuses extra fields (a payload smuggled next to the six known ones)', async () => {
+  it('refuses extra fields', async () => {
     await assertFails(set(ref(mal(), REQ), { ...makeJoinRequest(MAL, GROUP, MAL_EMAIL, 'Mallory'), junk: 'x' }));
   });
   it('refuses a nested object in a known field', async () => {
@@ -77,7 +72,7 @@ describe('joinRequests: a stranger writes into someone else\'s family', () => {
 });
 
 describe('invitations', () => {
-  it('refuses a stranger squatting a code for a family that does not exist', async () => {
+  it('refuses a code for a family the writer is not in', async () => {
     await assertFails(set(ref(mal(), '/invitations/ZZZZ9999'), { groupId: '-Nnope', groupName: 'Free prize', createdAt: 1 }));
   });
   it('refuses a huge groupName', async () => {
@@ -140,7 +135,7 @@ describe('field length caps inside a family', () => {
   });
 });
 
-describe('nested objects get past no cap (linus #16729)', () => {
+describe('nested objects', () => {
   const L = `/familyGroups/${GROUP}/lists/L1`;
   it('refuses a nested blob under users/<own uid>', async () => {
     await assertFails(update(ref(mal(), `/users/${MAL}`), { junk: DEEP }));

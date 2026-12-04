@@ -1,5 +1,5 @@
 /**
- * Task 220, authorization server (connector-auth/handler.ts). IDs refer to docs/connector/THREAT-MODEL.md.
+ * Task 220, authorization server (connector-auth/handler.ts). IDs refer to the private threat model.
  * The database is an in-memory stand-in that honours if-match on every write (so concurrent consumes really
  * race); the Firebase ID-token check and the CIMD fetch are injected. Real ES256 tokens and real HMAC peppers.
  */
@@ -824,7 +824,7 @@ describe('T13/T14 leaks, headers, limits', () => {
     expect(Number(rs[10].headers.get('retry-after'))).toBeLessThanOrEqual(60);
   });
 
-  it('task 222 (linus #16731): the 11th /start a minute from one IP → 429, and it writes no pending record', async () => {
+  it('the 11th /start a minute from one IP → 429, and it writes no pending record', async () => {
     const e = await setup();
     const rs = [];
     for (let i = 0; i < 11; i++) rs.push((await e.start()).r);
@@ -833,7 +833,7 @@ describe('T13/T14 leaks, headers, limits', () => {
     expect(Object.keys(e.tree.connector.pending)).toHaveLength(10);
   });
 
-  it('AS-T14e (task 222 probe): cf-connecting-ip decides the IP bucket; a forged XFF adds none; two cf IPs → two buckets', async () => {
+  it('AS-T14e: cf-connecting-ip decides the IP bucket; a forged XFF adds none; two cf IPs → two buckets', async () => {
     const e = await setup();
     await e.postJson('start', {}, { 'cf-connecting-ip': '51.1.2.3', 'x-forwarded-for': '1.2.3.4, 3.2.48.215' });
     await e.postJson('start', {}, { 'cf-connecting-ip': '51.1.2.3', 'x-forwarded-for': '5.6.7.8, 99.82.169.174' });
@@ -843,7 +843,7 @@ describe('T13/T14 leaks, headers, limits', () => {
     expect(e.counts['ip_51.1.2.3']).toBe(2);
   });
 
-  it('A2 (task 222): a flood of unsigned calls to every route writes nothing to the database and is capped in memory', async () => {
+  it('unsigned calls to every route writes nothing to the database and is capped in memory', async () => {
     require('../../../connector-auth/_connector/db').__resetAnonForTests();
     const db = new MemDb({});
     const real = H.createAuthHandler({ verifyIdToken: async () => { throw new Error('x'); }, fetchCimd: async () => ({}), svc: db, log: () => {} });
@@ -901,7 +901,7 @@ describe('sweeping', () => {
     expect(e.tree.connector.codes ?? {}).toEqual({});
   });
 
-  it('A2 (task 222): a sweep never GETs the whole pending/codes tree; it asks for expired records only, 200 at most', async () => {
+  it('a sweep never GETs the whole pending/codes tree; it asks for expired records only, 200 at most', async () => {
     const t = 1_800_000_000_000;
     const pending: Record<string, unknown> = {};
     for (let i = 0; i < 500; i++) pending[`old${String(i).padStart(3, '0')}`] = { exp: t - 1000 - i };

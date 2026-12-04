@@ -1,5 +1,5 @@
 /**
- * Task 222 (A10): the creator removes a member; the row disappears at once and a refusal leaves it in place.
+ * The creator removes a member; the row disappears at once and a refusal leaves it in place.
  */
 import React from 'react';
 import { act, create } from 'react-test-renderer';
@@ -39,7 +39,7 @@ async function hook() {
 
 beforeEach(() => jest.clearAllMocks());
 
-describe('useSettings.removeMember (task 222, A10)', () => {
+describe('useSettings.removeMember', () => {
   it('removes in the family\'s group and drops the row', async () => {
     const r = await hook();
     expect(r.current.familyMembers.map(m => m.uid)).toEqual(['c', 'bob']);

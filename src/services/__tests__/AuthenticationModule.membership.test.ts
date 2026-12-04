@@ -652,7 +652,7 @@ describe('deleteUserAccount connector cleanup', () => {
   });
 });
 
-describe('removeMember (task 222, A10)', () => {
+describe('removeMember', () => {
   it('removes the member, then clears their join request', async () => {
     await AuthenticationModule.removeMember(GROUP, BOB);
     expect(pathsWritten()).toEqual([

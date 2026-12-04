@@ -240,7 +240,7 @@ describe('ID token check (unchanged behaviour)', () => {
   });
 });
 
-describe('task 222: family ids and current members', () => {
+describe('family ids and current members', () => {
   it('assertGroupMember refuses a family id that is not a plain database key, before any request', async () => {
     for (const bad of ['fam-1/../fam-2', 'fam-1/memberIds/user-1.json?', 'fam-1#', 'a.b', 'fam-1$', '[x]', '', 'x'.repeat(200)]) {
       await expect(auth.assertGroupMember('user-1', bad)).rejects.toThrow();
