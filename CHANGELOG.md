@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Security
+- Database rules: no nested objects except the ones the app writes (usage counters, receipt data with at most 999 lines of plain fields up to 300 characters, store category order), so a single write can no longer carry megabytes under one field (linus #16729, task 222). Test abuseLimits "nested" (6 fail on the old rules; full rules suite 191 pass).
 - Subscriptions: a paid subscription now counts for one family at a time (server-side record), and its end or move updates the family it paid for. 1.55.5 (task 222). Test revenuecat-webhook/billing.test.ts (17).
 - connector-auth limits callers in memory before any sign-in (whole-route cap + per-IP + decisions per IP, db.ts `limitAnon`), so unsigned calls cost no database writes (task 222 A2). Test as-auth "A2 flood" (fails on the old limiter).
 - 1.55.4. ocr-proxy limits receipt scans per signed-in user to 10 per 10 minutes and 30 per hour (shared Postgres counter `check_rate_limit`, after the ID token check; 429 with Retry-After). Was: any free sign-up could call the OCR Space without end (linus A3, task 222). Fails open if the limiter is down, like the other functions. Tests ocr-proxy auth `underOcrLimits` (4).

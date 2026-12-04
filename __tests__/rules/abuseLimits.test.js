@@ -46,10 +46,16 @@ const item = (over = {}) => ({
   sortOrder: 0, ...over,
 });
 const receiptData = () => ({
-  merchantName: 'Tesco Extra', purchaseDate: '2026-12-01', currency: 'GBP', totalAmount: 123.45,
-  lineItems: Array.from({ length: 80 }, (_, i) => ({ description: `TESCO FINEST ITEM NUMBER ${i} `.repeat(3), price: 1.5, quantity: 1 })),
-  rawText: 'line\n'.repeat(3000),
+  subtotal: 123.45, totalDiscount: -3.5, store: 'tesco', extractedAt: 1700000000000, confidence: 0.93,
+  lineItems: Array.from({ length: 120 }, (_, i) => ({
+    description: `TESCO FINEST ITEM NUMBER ${i} `.repeat(3), quantity: 1, unitPrice: 1.5, price: 1.5, vatCode: 'A',
+    needsReview: false, needsCheck: i === 3, correctedFrom: null,
+  })),
+  discounts: [{ description: 'Clubcard Price', amount: -1.25, type: 'loyalty', lineIndex: 4 }],
+  vatBreakdown: [{ code: 'A', rate: 0, salesAmount: 100, vatAmount: 0 }, { code: 'B', rate: 20, salesAmount: 23.45, vatAmount: 3.91 }],
 });
+/** 1 MB in one write, nested so no single string is over the cap (linus #16729). */
+const DEEP = { deep: Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`k${i}`, 'y'.repeat(1999)])) };
 
 describe('joinRequests: a stranger writes into someone else\'s family', () => {
   const REQ = `/familyGroups/${GROUP}/joinRequests/${MAL}`;
@@ -131,6 +137,46 @@ describe('field length caps inside a family', () => {
     await assertFails(set(ref(mal(), `/familyGroups/${MGROUP}`), {
       id: MGROUP, name: HUGE, invitationCode: 'MMMM2222', createdBy: MAL, memberIds: { [MAL]: true }, createdAt: 3, subscriptionTier: 'free',
     }));
+  });
+});
+
+describe('nested objects get past no cap (linus #16729)', () => {
+  const L = `/familyGroups/${GROUP}/lists/L1`;
+  it('refuses a nested blob under users/<own uid>', async () => {
+    await assertFails(update(ref(mal(), `/users/${MAL}`), { junk: DEEP }));
+  });
+  it('refuses a nested blob inside usageCounters', async () => {
+    await assertFails(update(ref(mal(), `/users/${MAL}/usageCounters`), { listsCreated: 0, ocrProcessed: 0, urgentItemsCreated: 0, lastResetDate: 1, junk: DEEP }));
+  });
+  it('refuses a nested blob on a list, an item, a price record, a layout, an urgent item', async () => {
+    await assertFails(set(ref(alice(), L), list({ x: DEEP })));
+    await assertFails(set(ref(alice(), `/familyGroups/${GROUP}/items/I1`), item({ x: DEEP })));
+    await assertFails(set(ref(alice(), `/familyGroups/${GROUP}/priceHistory/P1`), { id: 'P1', itemName: 'Leeks', price: 1, recordedAt: 1, familyGroupId: GROUP, x: DEEP }));
+    await assertFails(set(ref(alice(), `/familyGroups/${GROUP}/storeLayouts/S1`), { storeName: 'Tesco', categoryOrder: { 0: 'Veg' }, familyGroupId: GROUP, createdBy: ALICE, createdAt: 1, x: DEEP }));
+    await assertFails(set(ref(alice(), `/urgentItems/${GROUP}/U1`), { name: 'Milk', createdBy: ALICE, createdAt: 1, familyGroupId: GROUP, x: DEEP }));
+  });
+  it('refuses a nested blob when creating a family', async () => {
+    await assertFails(set(ref(mal(), `/familyGroups/${MGROUP}`), {
+      id: MGROUP, name: 'M', invitationCode: 'MMMM2222', createdBy: MAL, memberIds: { [MAL]: true }, createdAt: 3, subscriptionTier: 'free', x: DEEP,
+    }));
+  });
+  it('refuses a blob inside receiptData: unknown key, over 999 line items, nested inside a line, huge description', async () => {
+    await assertFails(set(ref(alice(), L), list({ receiptData: { ...receiptData(), junk: DEEP } })));
+    const many = Object.fromEntries(Array.from({ length: 1001 }, (_, i) => [String(i), { description: 'x', price: 1 }]));
+    await assertFails(set(ref(alice(), L), list({ receiptData: { ...receiptData(), lineItems: many } })));
+    await assertFails(set(ref(alice(), L), list({ receiptData: { ...receiptData(), lineItems: [{ description: 'x', extra: DEEP }] } })));
+    await assertFails(set(ref(alice(), L), list({ receiptData: { ...receiptData(), lineItems: [{ description: HUGE }] } })));
+    await assertFails(set(ref(alice(), L), list({ receiptData: { ...receiptData(), lineItems: [{ description: 'd'.repeat(301) }] } })));
+    await assertSucceeds(set(ref(alice(), L), list({ receiptData: { ...receiptData(), lineItems: [{ description: 'd'.repeat(300), price: 1 }] } })));
+  });
+  it('refuses a nested blob in a category order or category history record', async () => {
+    await assertFails(set(ref(alice(), `/familyGroups/${GROUP}/storeLayouts/S1`), { storeName: 'Tesco', categoryOrder: { 0: DEEP }, familyGroupId: GROUP, createdBy: ALICE, createdAt: 1 }));
+    await assertFails(set(ref(alice(), `/familyGroups/${GROUP}/categoryHistory/h1/Veg`), { usageCount: 1, lastUsedAt: 1, createdAt: 1, x: DEEP }));
+  });
+  it('still allows a store layout with a full category order and a category history record', async () => {
+    const order = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [String(i), `Category ${i}`]));
+    await assertSucceeds(set(ref(alice(), `/familyGroups/${GROUP}/storeLayouts/S1`), { storeName: 'Tesco', categoryOrder: order, familyGroupId: GROUP, createdBy: ALICE, createdAt: 1, updatedAt: 2 }));
+    await assertSucceeds(set(ref(alice(), `/familyGroups/${GROUP}/categoryHistory/h1/Veg`), { usageCount: 3, lastUsedAt: 2, createdAt: 1 }));
   });
 });
 
