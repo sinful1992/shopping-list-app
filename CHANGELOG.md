@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Security
+- connector-auth's sweep of expired consent requests and code tombstones asks only for expired records, oldest first, at most 200 per sweep (indexed on `exp`, new `.indexOn` in database.rules.json), instead of downloading the whole `connector/pending` and `connector/codes` trees on 5% of `/start` calls, which a flood of `/start` calls turned into a download-quota drain (linus A2, task 222). Test as-auth "A2" (fails on the old sweep).
 - Database rules cap every text field at 2,000 characters (users, family, lists, items, price history, store layouts, urgent items), and close the shape of the records a stranger can write: a join request takes only its six fields (display name ≤ 200, email ≤ 320) and an invitation only groupId/groupName/createdAt; nobody can create an invitation for a family they are not in, even one that does not exist yet (was: any signed-in user could write megabyte strings, including into another family's join requests, and squat invitation codes). Rules cannot count records, so record counts stay open (task 222, A-ada-2). Test `__tests__/rules/abuseLimits.test.js` (22: 14 fail on the old rules, the 8 app writes still pass; full rules suite 184 pass).
 
 ### Added

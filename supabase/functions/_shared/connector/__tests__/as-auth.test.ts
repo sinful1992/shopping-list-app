@@ -871,4 +871,48 @@ describe('sweeping', () => {
     await h(new Request(`${AUTH}/start`, { method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'application/json' }, body: JSON.stringify(fresh.body) }));
     expect(e.tree.connector.codes ?? {}).toEqual({});
   });
+
+  it('A2 (task 222): a sweep never GETs the whole pending/codes tree; it asks for expired records only, 200 at most', async () => {
+    const t = 1_800_000_000_000;
+    const pending: Record<string, unknown> = {};
+    for (let i = 0; i < 500; i++) pending[`old${String(i).padStart(3, '0')}`] = { exp: t - 1000 - i };
+    for (let i = 0; i < 50; i++) pending[`new${i}`] = { exp: t + 600_000 };
+    pending.noexp = { client_id: 'x' };
+    const tree: Tree = { connector: { pending, codes: { c1: { exp: t - H.CODE_TOMBSTONE_MS - 1 }, c2: { exp: t } } } };
+    const gets: Array<{ path: string; query?: Record<string, string> }> = [];
+    /** Answers orderBy/endAt/limitToFirst like RTDB (nulls first); records every GET. */
+    class QueryDb extends MemDb {
+      async get<V>(path: string, query?: Record<string, string>): Promise<V | null> {
+        gets.push({ path, query });
+        const v = await super.get<Record<string, any>>(path);
+        if (!v || !query?.orderBy) return v as V | null;
+        const field = JSON.parse(query.orderBy);
+        const key = (x: any) => (x && typeof x[field] === 'number' ? x[field] : -Infinity);
+        let rows = Object.entries(v).sort(([, a], [, b]) => key(a) - key(b));
+        if (query.endAt !== undefined) rows = rows.filter(([, x]) => key(x) <= Number(query.endAt));
+        if (query.limitToFirst !== undefined) rows = rows.slice(0, Number(query.limitToFirst));
+        return Object.fromEntries(rows) as V;
+      }
+    }
+    await setup({ tree }); // fills the client cache into the same tree
+    const db = new QueryDb(tree);
+    const h = H.createAuthHandler({ verifyIdToken: async () => { throw new Error('x'); }, fetchCimd: async () => ({}), svc: db,
+      now: () => t, rate: async () => ({ ok: true, retryAfterS: 1 }), log: () => {}, sweepChance: 1 });
+    const body = {
+      response_type: 'code', client_id: CC, redirect_uri: LOOP, code_challenge: await sha(rnd()), code_challenge_method: 'S256',
+      scope: 'lists:read', resource: MCP, nonce_hash: await sha(rnd()),
+    };
+    const r = await h(new Request(`${AUTH}/start`, { method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
+    expect(r.status).toBe(200);
+    const sweeps = gets.filter(g => g.path === 'connector/pending' || g.path === 'connector/codes');
+    expect(sweeps.length).toBe(2);
+    for (const g of sweeps) expect(g.query).toMatchObject({ orderBy: '"exp"', limitToFirst: String(H.SWEEP_BATCH) });
+    expect(sweeps[0].query!.endAt).toBe(String(t));
+    expect(sweeps[1].query!.endAt).toBe(String(t - H.CODE_TOMBSTONE_MS));
+    const left = Object.keys(tree.connector.pending);
+    expect(left.filter(k => k.startsWith('old')).length).toBe(500 - 199); // noexp + the 199 oldest gone in one batch of 200
+    expect(left.filter(k => k.startsWith('new')).length).toBe(50);
+    expect(left).not.toContain('noexp');
+    expect(Object.keys(tree.connector.codes)).toEqual(['c2']);
+  });
 });

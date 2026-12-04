@@ -37,6 +37,8 @@ export const PENDING_TTL_MS = 10 * 60_000
 export const CODE_TTL_MS = 60_000
 /** a used code is kept this long after it expires, so a late replay still revokes its grant */
 export const CODE_TOMBSTONE_MS = 10 * 60_000
+/** At most this many expired records are deleted per sweep: never a GET of the whole tree (task 222 A2). */
+export const SWEEP_BATCH = 200
 export const REFRESH_GRACE_MS = 30_000
 export const REFRESH_IDLE_MS = 30 * 86_400_000
 export const REFRESH_ABSOLUTE_MS = 180 * 86_400_000
@@ -332,7 +334,9 @@ export function createAuthHandler(deps: AuthDeps): (req: Request) => Promise<Res
   async function sweep(): Promise<void> {
     const t = now()
     for (const [path, grace] of [['connector/pending', 0], ['connector/codes', CODE_TOMBSTONE_MS]] as const) {
-      const all = await db().get<Record<string, { exp?: unknown }>>(path)
+      // Only expired records, oldest first, capped: indexed on exp (database.rules.json). Missing exp sorts first.
+      const all = await db().get<Record<string, { exp?: unknown }>>(path,
+        { orderBy: '"exp"', endAt: String(t - grace), limitToFirst: String(SWEEP_BATCH) })
       if (!all || typeof all !== 'object') continue
       const dead: Record<string, null> = {}
       for (const [k, v] of Object.entries(all)) {
