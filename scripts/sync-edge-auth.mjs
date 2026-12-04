@@ -18,6 +18,7 @@ export const EDGE_AUTH_FUNCTIONS = [
   'notify-shopping-started',
   'register-device-token',
   'upsert-urgent-item',
+  'notify-urgent-item',
 ];
 
 const BANNER =

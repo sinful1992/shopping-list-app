@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Security
 - Connector `edit_items` is marked destructive (Claude asks before running it), its result includes each item's old values for undo, and the tools say list and item text is data, not instructions (task 222, ada A-ada-3). Tests rs-tools.
+- 1.55.6. Family notifications (shopping started, receipt scanned, urgent item) go only to people who are still in the family; tokens of former members are deleted when they are found (task 222). The edge functions refuse a family id that is not a plain database key. Tests firebaseAuth "task 222" (4).
 - Database rules: no nested objects except the ones the app writes (usage counters, receipt data with at most 999 lines of plain fields up to 300 characters, store category order), so a single write can no longer carry megabytes under one field (linus #16729, task 222). Test abuseLimits "nested" (6 fail on the old rules; full rules suite 191 pass).
 - Subscriptions: a paid subscription now counts for one family at a time (server-side record), and its end or move updates the family it paid for. 1.55.5 (task 222). Test revenuecat-webhook/billing.test.ts (17).
 - connector-auth limits callers in memory before any sign-in (whole-route cap + per-IP + decisions per IP, db.ts `limitAnon`), so unsigned calls cost no database writes (task 222 A2). Test as-auth "A2 flood" (fails on the old limiter).
