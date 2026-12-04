@@ -47,7 +47,7 @@ export const AUTH_TIME_MAX_S = 600
 export const MAX_GRANTS = 5
 export const CIMD_FRESH_MS = 3_600_000
 export const MAX_BODY = 16 * 1024
-export const LIMITS = { ipPerMin: 120, decisionsPerMin: 10, routePerMin: 3000 }
+export const LIMITS = { ipPerMin: 120, decisionsPerMin: 10, startsPerMin: 10, routePerMin: 3000 }
 
 const BASE_HEADERS = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', Pragma: 'no-cache' }
 const CONSENT_ROUTES = new Set(['start', 'decision', 'grant-scopes'])
@@ -657,6 +657,8 @@ export function createAuthHandler(deps: AuthDeps): (req: Request) => Promise<Res
       const busy = () => json(429, { error: 'rate_limited' }, { 'Retry-After': String(60 - Math.floor((now() % 60_000) / 1000)), ...cors })
       if (!anon('auth', '*', LIMITS.routePerMin) || !anon('auth-ip', ip, LIMITS.ipPerMin)) return busy()
       if (route === 'decision' && !anon('auth-dec', ip, LIMITS.decisionsPerMin)) return busy()
+      // /start writes a pending record; a real user calls it once per connect (linus #16731).
+      if (route === 'start' && !anon('auth-start', ip, LIMITS.startsPerMin)) return busy()
 
       const text = await readCapped(req)
       if (text === null) return json(413, { error: 'payload_too_large' }, cors)

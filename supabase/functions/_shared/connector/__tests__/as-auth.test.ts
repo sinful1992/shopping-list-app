@@ -82,7 +82,7 @@ async function setup(o: { tree?: Tree; docs?: Record<string, unknown>; cache?: b
     log: l => logs.push(l),
     sweepChance: 0,
     anon: (route, key, perMin) => {
-      const bucket = route === 'auth-ip' ? `ip_${key}` : route === 'auth-dec' ? `dec_${key}` : `${route}_${key}`;
+      const bucket = route === 'auth-ip' ? `ip_${key}` : route === 'auth-dec' ? `dec_${key}` : route === 'auth-start' ? `st_${key}` : `${route}_${key}`;
       counts[bucket] = (counts[bucket] ?? 0) + 1;
       const l = o.limits?.[bucket.split('_')[0]] ?? perMin;
       return counts[bucket] <= l;
@@ -367,7 +367,7 @@ describe('T6/T7 clients and redirects', () => {
       'https://claude.ai/api/mcp/auth_callback?x=1', 'https://claude.ai/api/mcp/auth_callback#f', 'https://claude.ai:443/api/mcp/auth_callback'];
     const badLoop = ['http://localhost.evil.example/callback', 'https://127.0.0.1/callback', 'http://127.0.0.1:1/callback/../callback',
       'http://user@127.0.0.1/callback', 'http://127.0.0.1/other', 'http://[::1]/callback', 'http://127.0.0.2/callback', 'http://127.0.0.1:5/callback?a', 'http://LOCALHOST/callback'];
-    const e = await setup();
+    const e = await setup({ limits: { st: 100 } }); // 19 starts from one IP: not what this test is about
     for (const r of bad) {
       const s = await e.start({ client_id: CAI, redirect_uri: r });
       expect([r, s.r.status]).toEqual([r, 400]);
@@ -815,13 +815,22 @@ describe('T13/T14 leaks, headers, limits', () => {
   });
 
   it('AS-T14d: the 11th decision a minute from one IP → 429 with Retry-After', async () => {
-    const e = await setup();
+    const e = await setup({ limits: { st: 100 } });
     const rs = [];
     for (let i = 0; i < 11; i++) { const s = await e.start(); rs.push(await e.decide(s)); }
     expect(rs.slice(0, 10).every(r => r.status === 200)).toBe(true);
     expect(rs[10].status).toBe(429);
     expect(Number(rs[10].headers.get('retry-after'))).toBeGreaterThanOrEqual(1);
     expect(Number(rs[10].headers.get('retry-after'))).toBeLessThanOrEqual(60);
+  });
+
+  it('task 222 (linus #16731): the 11th /start a minute from one IP → 429, and it writes no pending record', async () => {
+    const e = await setup();
+    const rs = [];
+    for (let i = 0; i < 11; i++) rs.push((await e.start()).r);
+    expect(rs.slice(0, 10).every(r => r.status === 200)).toBe(true);
+    expect(rs[10].status).toBe(429);
+    expect(Object.keys(e.tree.connector.pending)).toHaveLength(10);
   });
 
   it('AS-T14e: a forged leading X-Forwarded-For does not change the IP bucket', async () => {
