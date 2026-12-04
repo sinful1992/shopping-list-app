@@ -143,3 +143,6 @@ docs/IMPROVEMENT_PLAN.md
 setup-secrets.ps1
 setup-secrets.bat
 functions/lib/
+
+# Private design and threat notes, kept on the laptop only (USER #16827)
+docs/private/

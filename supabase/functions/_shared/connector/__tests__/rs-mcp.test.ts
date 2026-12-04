@@ -1,5 +1,5 @@
 /**
- * Task 220, resource server: the MCP endpoint (tools/mcp.ts). IDs refer to docs/connector/THREAT-MODEL.md.
+ * Task 220, resource server: the MCP endpoint (tools/mcp.ts). IDs refer to the private threat model.
  * The token verifier is a stand-in here (ada's as-tokens tests cover signatures, alg, kid, iss, aud, exp);
  * these tests cover what the RS decides after it: grant, effective scope, limits, headers, JSON-RPC.
  */

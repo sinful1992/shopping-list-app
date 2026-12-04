@@ -1,5 +1,5 @@
 /**
- * Task 220/221, resource server: the seven tools (tools/service.ts). IDs refer to docs/connector/THREAT-MODEL.md.
+ * Task 220/221, resource server: the seven tools (tools/service.ts). IDs refer to the private threat model.
  * Logic runs on an in-memory Db; the "emulator" suite runs the same tools against the RTDB emulator with the
  * app's real rules (CONNECTOR_EMULATOR_URL), so every payload also passes the app's .validate rules.
  */

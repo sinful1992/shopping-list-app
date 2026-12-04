@@ -1,5 +1,5 @@
 /**
- * Task 220, authorization server (connector-auth/handler.ts). IDs refer to docs/connector/THREAT-MODEL.md.
+ * Task 220, authorization server (connector-auth/handler.ts). IDs refer to the private threat model.
  * The database is an in-memory stand-in that honours if-match on every write (so concurrent consumes really
  * race); the Firebase ID-token check and the CIMD fetch are injected. Real ES256 tokens and real HMAC peppers.
  */

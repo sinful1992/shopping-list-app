@@ -1,6 +1,6 @@
 /**
  * Task 220, resource server: the connector's database client (db.ts).
- * IDs refer to docs/connector/THREAT-MODEL.md.
+ * IDs refer to the private threat model.
  *
  * Unit tests run everywhere with a fake fetch. The "emulator" suite runs against a real RTDB emulator when
  * CONNECTOR_EMULATOR_URL is set (e.g. http://127.0.0.1:9000), with the app's real rules plus the connector
