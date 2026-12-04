@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Connect Claude to your shopping lists</title>
+  <link rel="stylesheet" href="/connect/connect.css">
+  <script type="module" src="/connect/connect.js"></script>
+</head>
+<body>
+  <main class="card">
+    <h1>Connect to your shopping lists</h1>
+
+    <p id="loading" class="muted">Checking the request…</p>
+
+    <section id="error" class="error" hidden>
+      <p id="error-text"></p>
+      <p class="muted">You can close this tab.</p>
+    </section>
+
+    <section id="request" hidden>
+      <p class="lead"><strong id="client-name"></strong> wants to use your family's shopping lists.</p>
+      <p id="redirect-line" class="muted">It will be sent back to <strong id="redirect-host"></strong>.</p>
+      <p id="loopback-warning" class="warning" hidden>
+        This goes to a program on this computer. Only continue if you started it from Claude Code yourself, just now.
+      </p>
+    </section>
+
+    <section id="signin" hidden>
+      <h2>Sign in with your shopping list account</h2>
+      <form id="signin-form" novalidate>
+        <label for="email">Email</label>
+        <input id="email" type="email" autocomplete="username" required>
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" required>
+        <button id="signin-button" type="submit" class="primary">Sign in</button>
+      </form>
+      <button id="google-button" type="button" class="secondary">Sign in with Google</button>
+      <p id="signin-error" class="error-text" hidden></p>
+    </section>
+
+    <section id="consent" hidden>
+      <p class="who">Signed in as <strong id="user-email"></strong>. <button id="signout-button" type="button" class="link">Not you? Sign out</button></p>
+      <fieldset>
+        <legend>Claude may:</legend>
+        <div id="scopes"></div>
+      </fieldset>
+      <p class="muted">You can remove these at any time in the app: Settings → Connected apps.</p>
+      <p id="consent-error" class="error-text" hidden></p>
+      <div class="buttons">
+        <button id="deny-button" type="button" class="secondary">Cancel</button>
+        <button id="allow-button" type="button" class="primary">Allow</button>
+      </div>
+    </section>
+
+    <p id="done" class="muted" hidden>Returning to Claude…</p>
+  </main>
+</body>
+</html>

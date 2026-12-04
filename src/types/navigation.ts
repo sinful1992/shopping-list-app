@@ -1,6 +1,7 @@
 export type RootStackParamList = {
   MainTabs: undefined;
   Settings: undefined;
+  ConnectedApps: undefined;
   Subscription: undefined;
   LegalDocument: { title: string; content: string };
 };

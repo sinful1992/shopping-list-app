@@ -593,6 +593,16 @@ const SettingsScreen = () => {
         <Text style={styles.helperText}>Manage your Pro plan, view usage limits, and upgrade</Text>
       </TouchableOpacity>
 
+      {/* Connected apps (Claude connector) */}
+      <TouchableOpacity style={styles.section} onPress={() => navigation.navigate('ConnectedApps')} testID="settings-connected-apps">
+        <View style={styles.sectionHeader}>
+          <Icon name="link-outline" size={24} color={theme.accent.blue} />
+          <Text style={styles.sectionTitle}>Connected apps</Text>
+          <Icon name="chevron-forward-outline" size={20} color={theme.text.secondary} style={styles.iconAutoMargin} />
+        </View>
+        <Text style={styles.helperText}>See and remove what Claude may do with your lists</Text>
+      </TouchableOpacity>
+
       {/* Legal Section */}
       <View style={styles.section}>
         <View style={styles.sectionHeader}>

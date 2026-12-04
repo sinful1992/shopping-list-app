@@ -1,0 +1,162 @@
+name: Connector staging
+
+# Task 220, CONTRACT "Staging and release" (S2, USER #16521): deploys the Claude connector as
+# connector-mcp-staging + connector-auth-staging in the real Supabase project, and the consent page +
+# metadata to the Firebase Hosting preview channel "connector-staging". Production names, production
+# Hosting and the database rules are never touched here. Run by hand only:
+#   gh workflow run connector-staging.yml --ref t220-connector   (once this file is on the default branch)
+# Until then GitHub cannot dispatch it (404), so a push to t220-connector whose head commit message
+# contains "[connector-staging]" also runs it; any other push does not.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [t220-connector]
+
+concurrency:
+  group: connector-staging
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  staging:
+    runs-on: ubuntu-latest
+    if: >-
+      github.ref != 'refs/heads/master' && github.ref != 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       contains(github.event.head_commit.message, '[connector-staging]'))
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+      SUPABASE_PROJECT_ID: cwpzfsfjrlxekghfyqub
+      FUNCTIONS_BASE: https://cwpzfsfjrlxekghfyqub.supabase.co/functions/v1
+      CHANNEL: connector-staging
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Connector tests and copies up to date
+        run: |
+          node scripts/sync-connector.mjs --check
+          npx jest supabase/functions/_shared/connector --coverage=false
+
+      - name: Required secrets are set
+        env:
+          DB_SA: ${{ secrets.CONNECTOR_DB_SERVICE_ACCOUNT_JSON }}
+          JWK: ${{ secrets.CONNECTOR_STAGING_SIGNING_JWK }}
+          PEPPER: ${{ secrets.CONNECTOR_STAGING_TOKEN_PEPPER }}
+          FB_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          FB_PROJECT: ${{ secrets.FIREBASE_PROJECT_ID }}
+          DB_URL: ${{ secrets.FIREBASE_DATABASE_URL }}
+        run: |
+          missing=""
+          for n in DB_SA JWK PEPPER FB_SA FB_PROJECT DB_URL; do [ -n "${!n}" ] || missing="$missing $n"; done
+          if [ -n "$missing" ]; then echo "::error::missing GitHub secrets:$missing"; exit 1; fi
+          # The key must mint a token and read the database before anything is pushed (prints codes only).
+          node scripts/connector-db-check.mjs
+
+      # The issuer is the preview channel's own URL, so the channel must exist before anything is rendered.
+      - name: Staging Hosting channel URL
+        id: channel
+        env:
+          FB_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          FB_PROJECT: ${{ secrets.FIREBASE_PROJECT_ID }}
+        run: |
+          umask 077
+          printf '%s' "$FB_SA" > "$RUNNER_TEMP/fb-sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/fb-sa.json"
+          npx firebase hosting:channel:create "$CHANNEL" --expires 30d --project "$FB_PROJECT" >/dev/null 2>&1 || true
+          url=$(npx firebase hosting:channel:list --project "$FB_PROJECT" --json \
+            | jq -r --arg c "$CHANNEL" '.result.channels[] | select(.name | endswith("/channels/" + $c)) | .url')
+          case "$url" in https://*.web.app) ;; *) echo "::error::no URL for channel $CHANNEL"; exit 1;; esac
+          echo "issuer=$url" >> "$GITHUB_OUTPUT"
+
+      - name: Staging copies of the two functions
+        run: |
+          node scripts/sync-connector.mjs
+          for fn in connector-mcp connector-auth; do
+            src="supabase/functions/$fn"
+            [ -d "$src" ] || { echo "::error::$src missing"; exit 1; }
+            rm -rf "$src-staging"
+            cp -r "$src" "$src-staging"
+            env="$src-staging/_connector/env.ts"
+            grep -qx "export const STAGE = 'production' as 'production' | 'staging'" "$env" || { echo "::error::STAGE line missing in $env"; exit 1; }
+            sed -i "s/^export const STAGE = 'production' as/export const STAGE = 'staging' as/" "$env"
+            grep -qx "export const STAGE = 'staging' as 'production' | 'staging'" "$env"
+          done
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.122.1
+
+      - name: Set staging secrets (never echoed)
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          DB_SA: ${{ secrets.CONNECTOR_DB_SERVICE_ACCOUNT_JSON }}
+          JWK: ${{ secrets.CONNECTOR_STAGING_SIGNING_JWK }}
+          PEPPER: ${{ secrets.CONNECTOR_STAGING_TOKEN_PEPPER }}
+          ISSUER: ${{ steps.channel.outputs.issuer }}
+        run: |
+          for n in DB_SA JWK PEPPER ISSUER; do [ -n "${!n}" ] || { echo "::error::empty $n"; exit 1; }; done
+          # One line: a pasted, pretty-printed key would otherwise reach Supabase with raw newlines.
+          DB_SA=$(printf '%s' "$DB_SA" | jq -c .)
+          # Bash-quoted arguments: no dotenv parsing of the JSON values; output discarded (it lists names only).
+          supabase secrets set --project-ref "$SUPABASE_PROJECT_ID" \
+            "CONNECTOR_DB_SERVICE_ACCOUNT=$DB_SA" \
+            "CONNECTOR_STAGING_SIGNING_JWK=$JWK" \
+            "CONNECTOR_STAGING_TOKEN_PEPPER=$PEPPER" \
+            "CONNECTOR_STAGING_ISSUER=$ISSUER" \
+            "CONNECTOR_STAGING_MCP_URL=$FUNCTIONS_BASE/connector-mcp-staging" \
+            "CONNECTOR_STAGING_CONSENT_ORIGINS=$ISSUER" \
+            'CONNECTOR_STAGING_CLIENTS=["https://claude.ai/oauth/claude-code-client-metadata","https://claude.ai/oauth/mcp-oauth-client-metadata"]' >/dev/null
+
+      - name: Deploy staging functions
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          supabase link --project-ref "$SUPABASE_PROJECT_ID"
+          supabase functions deploy connector-mcp-staging --no-verify-jwt
+          supabase functions deploy connector-auth-staging --no-verify-jwt
+
+      - name: Deploy staging Hosting channel
+        env:
+          FB_PROJECT: ${{ secrets.FIREBASE_PROJECT_ID }}
+          ISSUER: ${{ steps.channel.outputs.issuer }}
+        run: |
+          node scripts/sync-connector.mjs --render-hosting "$FB_PROJECT" "$ISSUER" \
+            "$FUNCTIONS_BASE/connector-mcp-staging" "$FUNCTIONS_BASE/connector-auth-staging"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/fb-sa.json"
+          npx firebase hosting:channel:deploy "$CHANNEL" --expires 30d --project "$FB_PROJECT"
+
+      - name: Smoke check
+        env:
+          ISSUER: ${{ steps.channel.outputs.issuer }}
+        run: |
+          set -e
+          prm=$(curl -fsS "$ISSUER/.well-known/oauth-protected-resource")
+          echo "$prm" | jq -e --arg r "$FUNCTIONS_BASE/connector-mcp-staging" --arg i "$ISSUER" \
+            '.resource == $r and .authorization_servers == [$i]'
+          curl -fsS -o /dev/null -D - "$ISSUER/.well-known/oauth-authorization-server" | grep -qi '^access-control-allow-origin: \*'
+          curl -fsS "$ISSUER/.well-known/oauth-authorization-server" \
+            | jq -e --arg i "$ISSUER" --arg t "$FUNCTIONS_BASE/connector-auth-staging/token" '.issuer == $i and .token_endpoint == $t' >/dev/null
+          # The consent page reads its Firebase config here (ada #16587).
+          curl -fsS "$ISSUER/__/firebase/init.json" | jq -e '.apiKey | type == "string" and length > 0' >/dev/null
+          h=$(curl -sS -o /dev/null -D - -X POST -H 'Content-Type: application/json' \
+            --data '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' "$FUNCTIONS_BASE/connector-mcp-staging")
+          echo "$h" | head -1 | grep -q ' 401'
+          echo "$h" | grep -qi "^www-authenticate: Bearer resource_metadata=\"$ISSUER/.well-known/oauth-protected-resource\""
+          echo "$h" | grep -qi '^cache-control: private, no-store'
+          sh e2e/connector/client-check.sh "$ISSUER" "$FUNCTIONS_BASE/connector-auth-staging" "$FUNCTIONS_BASE/connector-mcp-staging"
+          echo "staging OK: MCP URL $FUNCTIONS_BASE/connector-mcp-staging"
+
+      - name: Clean up
+        if: always()
+        run: rm -f "$RUNNER_TEMP/fb-sa.json"

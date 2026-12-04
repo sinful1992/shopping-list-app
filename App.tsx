@@ -138,6 +138,7 @@ import ReceiptCameraScreen from './src/screens/receipts/ReceiptCameraScreen';
 import ReceiptMatchScreen from './src/screens/receipts/ReceiptMatchScreen';
 import ReceiptViewScreen from './src/screens/receipts/ReceiptViewScreen';
 import SettingsScreen from './src/screens/settings/SettingsScreen';
+import ConnectedAppsScreen from './src/screens/settings/ConnectedAppsScreen';
 import LegalDocumentScreen from './src/screens/settings/LegalDocumentScreen';
 import { SubscriptionScreen } from './src/screens/subscription/SubscriptionScreen';
 import AnalyticsScreen from './src/screens/analytics/AnalyticsScreen';
@@ -507,6 +508,11 @@ function App(): JSX.Element {
                     name="Settings"
                     component={SettingsScreen}
                     options={{ title: 'Settings' }}
+                  />
+                  <Stack.Screen
+                    name="ConnectedApps"
+                    component={ConnectedAppsScreen}
+                    options={{ title: 'Connected apps' }}
                   />
                   <Stack.Screen
                     name="Subscription"

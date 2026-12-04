@@ -34,6 +34,7 @@ import FirebaseSyncListener from './FirebaseSyncListener';
 import ImageStorageManager from './ImageStorageManager';
 import SyncEngine from './SyncEngine';
 import CrashReporting from './CrashReporting';
+import { deleteConnectorData } from './ConnectorGrants';
 
 /** How an already signed-in account proves it is still present. */
 export type ReauthMethod = 'google' | 'password';
@@ -984,6 +985,10 @@ class AuthenticationModule {
           // exist. Recording it would report the common path as a fault.
         });
       }
+
+      // Step 4b: Claude connector records (grants, lists it made, activity log).
+      // Never throws: a grant left behind fails anyway once the user has no family.
+      await deleteConnectorData(userId);
 
       // Step 5: Clear FCM token (revokes device token + cleans SecureStorage)
       await NotificationManager.clearToken();
