@@ -27,6 +27,7 @@ import { FamilyRole } from '../../models/types';
 import { PRIVACY_POLICY_CONTENT, TERMS_OF_SERVICE_CONTENT } from '../../legal';
 import { useSettings } from '../../hooks';
 import { shareFamilyInvite } from '../../utils/inviteMessage';
+import { canRemoveMember } from '../../utils/familyPermissions';
 import { version } from '../../../package.json';
 
 /**
@@ -60,6 +61,7 @@ const SettingsScreen = () => {
     updateRole,
     approveJoinRequest,
     rejectJoinRequest,
+    removeMember,
     logout,
     deleteAccount,
     getReauthMethod,
@@ -69,6 +71,7 @@ const SettingsScreen = () => {
   // UI state only
   const [approvingId, setApprovingId] = useState<string | null>(null);
   const [rejectingId, setRejectingId] = useState<string | null>(null);
+  const [removingId, setRemovingId] = useState<string | null>(null);
   const [showEditNameModal, setShowEditNameModal] = useState(false);
   const [newName, setNewName] = useState('');
   const [showRoleModal, setShowRoleModal] = useState(false);
@@ -112,6 +115,31 @@ const SettingsScreen = () => {
     } finally {
       setApprovingId(null);
     }
+  };
+
+  const handleRemoveMember = (memberUid: string, name: string) => {
+    showAlert(
+      'Remove from family',
+      `Remove ${name}? They lose access to every list right away. They can only come back if a member approves a new join request.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: async () => {
+            setRemovingId(memberUid);
+            try {
+              await removeMember(memberUid);
+            } catch (error: any) {
+              showAlert('Error', sanitizeError(error), undefined, { icon: 'error' });
+            } finally {
+              setRemovingId(null);
+            }
+          },
+        },
+      ],
+      { icon: 'confirm' },
+    );
   };
 
   const handleRejectJoinRequest = (requestUserId: string, displayName: string | null) => {
@@ -575,6 +603,19 @@ const SettingsScreen = () => {
                         <Text style={styles.youBadge}>You</Text>
                       )}
                     </View>
+                    {canRemoveMember(user?.uid, familyGroup.createdBy, member.uid) && (
+                      <TouchableOpacity
+                        style={[styles.requestActionButton, styles.requestRejectButton]}
+                        onPress={() => handleRemoveMember(member.uid, member.displayName || member.email)}
+                        disabled={removingId === member.uid}
+                        testID={`remove-member-${member.uid}`}
+                        accessibilityLabel={`Remove ${member.displayName || member.email} from family`}
+                      >
+                        {removingId === member.uid
+                          ? <ActivityIndicator size="small" color={theme.text.onAccent} />
+                          : <Icon name="person-remove-outline" size={18} color={theme.text.onAccent} />}
+                      </TouchableOpacity>
+                    )}
                   </View>
                 ))}
               </>

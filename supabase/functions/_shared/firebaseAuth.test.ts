@@ -239,3 +239,35 @@ describe('ID token check (unchanged behaviour)', () => {
     await expect(auth.verifyFirebaseIdToken(idToken())).rejects.toThrow('project ID unavailable');
   });
 });
+
+describe('task 222: family ids and current members', () => {
+  it('assertGroupMember refuses a family id that is not a plain database key, before any request', async () => {
+    for (const bad of ['fam-1/../fam-2', 'fam-1/memberIds/user-1.json?', 'fam-1#', 'a.b', 'fam-1$', '[x]', '', 'x'.repeat(200)]) {
+      await expect(auth.assertGroupMember('user-1', bad)).rejects.toThrow();
+    }
+    expect(seenTokens).toEqual([]);
+  });
+
+  it('groupMemberIds reads the family\'s memberIds and keeps only the ones set to true', async () => {
+    dbReply = (url) => {
+      expect(new URL(url).pathname).toBe('/familyGroups/fam-1/memberIds.json');
+      return { status: 200, body: { 'user-1': true, 'user-2': true, 'user-9': false } };
+    };
+    expect([...(await auth.groupMemberIds('fam-1'))].sort()).toEqual(['user-1', 'user-2']);
+  });
+
+  it('groupMemberIds: a family with no members (or gone) is an empty set; a failed read throws', async () => {
+    dbReply = () => ({ status: 200, body: null });
+    expect((await auth.groupMemberIds('fam-1')).size).toBe(0);
+    dbReply = () => ({ status: 500, body: null });
+    await expect(auth.groupMemberIds('fam-1')).rejects.toThrow();
+    await expect(auth.groupMemberIds('fam/1')).rejects.toThrow();
+  });
+
+  it('onlyCurrentMembers: someone who left the family gets no more notifications', () => {
+    const rows = [{ user_id: 'user-1', fcm_token: 'a' }, { user_id: 'left', fcm_token: 'b' }, { user_id: 'user-2', fcm_token: 'c' }];
+    const r = auth.onlyCurrentMembers(rows, new Set(['user-1', 'user-2']));
+    expect(r.send.map((x: any) => x.fcm_token)).toEqual(['a', 'c']);
+    expect(r.gone.map((x: any) => x.fcm_token)).toEqual(['b']);
+  });
+});

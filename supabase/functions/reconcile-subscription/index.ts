@@ -1,5 +1,7 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { bindSubscription } from './billing.ts'
+import type { BillingDb } from './billing.ts'
 
 // --- Firebase RTDB helpers (inlined to avoid _shared import issues) ---
 
@@ -357,10 +359,18 @@ serve(async (req) => {
       )
     }
 
-    await firebaseUpdate(`/familyGroups/${familyGroupId}`, {
-      subscriptionTier: reconciledTier,
-      tierUpdatedAt: Date.now(),
-    })
+    // Bound to this family; a family the subscription paid for before is released (task 222 A9).
+    const billingDb: BillingDb = {
+      get: firebaseGet,
+      patch: firebaseUpdate,
+      setTier: async (groupId, tier, at) => {
+        const current = await firebaseGet(`/familyGroups/${groupId}/tierUpdatedAt`)
+        if (typeof current === 'number' && at <= current) return false
+        await firebaseUpdate(`/familyGroups/${groupId}`, { subscriptionTier: tier, tierUpdatedAt: at })
+        return true
+      },
+    }
+    await bindSubscription(billingDb, appUserId, familyGroupId, reconciledTier, Date.now())
 
     console.log(`Reconciled tier=${reconciledTier} for group ${familyGroupId} (user ${appUserId})`)
 

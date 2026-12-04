@@ -1,7 +1,7 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { z } from 'https://esm.sh/zod@3.23.8'
-import { assertGroupMember, verifyFirebaseIdToken } from './firebaseAuth.ts'
+import { assertGroupMember, groupMemberIds, onlyCurrentMembers, verifyFirebaseIdToken } from './firebaseAuth.ts'
 
 const FIREBASE_SERVICE_ACCOUNT = Deno.env.get('FIREBASE_SERVICE_ACCOUNT')!
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
@@ -210,7 +210,7 @@ serve(async (req) => {
     await shadowLog(supabase, 'notify-receipt-scanned', strictIssues(notifyStrict, body))
 
     // Get all device tokens for the family group (excluding the shopper)
-    const { data: tokens, error } = await supabase
+    const { data: allTokens, error } = await supabase
       .from('device_tokens')
       .select('fcm_token, user_id')
       .eq('family_group_id', family_group_id)
@@ -219,6 +219,28 @@ serve(async (req) => {
     if (error) {
       console.error('Error fetching tokens:', error)
       throw error
+    }
+
+    // Only people still in the family: tokens are not removed when someone leaves, so without this an
+    // ex-member kept getting the family's notifications (task 222). If the members can't be read, send nothing.
+    let members: Set<string>
+    try {
+      members = await groupMemberIds(family_group_id)
+    } catch (e) {
+      console.error('member read failed:', (e as Error).message)
+      return new Response(JSON.stringify({ message: 'Members unavailable; nothing sent' }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        status: 503,
+      })
+    }
+    const { send: tokens, gone } = onlyCurrentMembers(allTokens ?? [], members)
+    if (gone.length > 0) {
+      const { error: goneError } = await supabase
+        .from('device_tokens')
+        .delete()
+        .eq('family_group_id', family_group_id)
+        .in('user_id', [...new Set(gone.map((t) => t.user_id))])
+      if (goneError) console.error('Failed to delete tokens of former members:', goneError.message)
     }
 
     if (!tokens || tokens.length === 0) {

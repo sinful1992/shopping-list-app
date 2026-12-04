@@ -249,8 +249,12 @@ export async function conditionalUpdate<T, R = T>(db: Db, path: string,
 }
 
 /**
- * Fixed-window counter at connector/rate/<bucket>_<window>, record {n, window}. Counts this call and says
- * whether it is within `limit`. The previous window's record is swept when a new window starts.
+ * Fixed-window counter at connector/rate/<bucket>, record {n, window}: ONE record per bucket whatever the window,
+ * so the rate tree never grows past one record per bucket (task 222 A1/A-ada-1: the old <bucket>_<window> keys
+ * piled up for callers that never came back). Counts this call and says whether it is within `limit`. Once a
+ * bucket is over its limit nothing more is written in that window, so a flood costs reads, not writes.
+ * Call it only for a caller whose token has verified (a uid bucket): an anonymous caller is limited in memory
+ * by limitAnon and never writes to the database.
  */
 export async function rateLimit(bucket: string, limit: number, windowMs: number): Promise<{ ok: boolean; retryAfterS: number }> {
   if (!isSafeKey(bucket)) throw new DbError('invalid', 'bad rate bucket')
@@ -258,22 +262,57 @@ export async function rateLimit(bucket: string, limit: number, windowMs: number)
   const window = Math.floor(now / windowMs)
   const retryAfterS = Math.max(1, Math.ceil(((window + 1) * windowMs - now) / 1000))
   const db = asSvc()
-  const n = await conditionalUpdate<{ n: number; window: number }, number>(db, `connector/rate/${bucket}_${window}`, cur => {
-    const next = (cur && typeof cur.n === 'number' ? cur.n : 0) + 1
+  const n = await conditionalUpdate<{ n: number; window: number }, number>(db, `connector/rate/${bucket}`, cur => {
+    const same = !!cur && cur.window === window && typeof cur.n === 'number'
+    if (same && cur!.n >= limit) return { result: cur!.n + 1 }
+    const next = same ? cur!.n + 1 : 1
     return { write: { n: next, window }, result: next }
   }, RATE_TRIES)
-  if (n === 1) db.remove(`connector/rate/${bucket}_${window - 1}`).catch(() => {})
   return { ok: n <= limit, retryAfterS }
 }
 
+/** At most this many keys per isolate in limitAnon's memory; stale ones are dropped first. */
+export const ANON_MAX_KEYS = 20_000
+const _anon = new Map<string, { w: number; n: number }>()
+
 /**
- * The client IP: the right-most X-Forwarded-For hop, which Supabase's edge proxy appends. A client-supplied
- * leading entry is never used (AS-T14e). 'unknown' when absent or not IP-shaped.
+ * Per-isolate, memory-only fixed one-minute window for callers we cannot trust yet (no verified token):
+ * `route` + `key` (an IP, or '*' for a whole-route cap). True = within `perMin`. Never touches the database,
+ * so a flood of unauthenticated calls costs no writes (task 222 A1/A2). When the table is full of live keys a
+ * NEW key is refused for the rest of the minute: a key-rotating flood cannot evict the counters of the callers
+ * it is flooding with, and the whole-route cap still bounds the work.
+ */
+export function limitAnon(route: string, key: string, perMin: number, nowMs: number = Date.now()): boolean {
+  const w = Math.floor(nowMs / 60_000)
+  const k = `${route}|${key}`
+  let r = _anon.get(k)
+  if (!r || r.w !== w) {
+    if (!r && _anon.size >= ANON_MAX_KEYS) {
+      for (const [kk, v] of _anon) if (v.w !== w) _anon.delete(kk)
+      if (_anon.size >= ANON_MAX_KEYS) return false
+    }
+    r = { w, n: 0 }
+    _anon.set(k, r)
+  }
+  r.n++
+  return r.n <= perMin
+}
+
+/** @internal test seam: forget limitAnon's counters. */
+export function __resetAnonForTests(): void { _anon.clear() }
+
+/**
+ * The client IP for limitAnon (task 222 A1, staging probe 4 Dec on connector-mcp-staging). Supabase sits behind
+ * Cloudflare: cf-connecting-ip is the caller's address and a caller cannot set it (Cloudflare refuses the request,
+ * error 1000). X-Forwarded-For arrives as "<client>,<client>, <rotating AWS balancer>": the old right-most choice
+ * was the balancer and never stable. XFF is NOT used as a fallback (ada #16736): its first hop is client-written
+ * wherever a path skips Cloudflare, so a missing cf-connecting-ip means 'unknown' (one shared bucket; the
+ * whole-route cap still holds).
  */
 export function clientIp(req: Request): string {
-  const hops = (req.headers.get('x-forwarded-for') || '').split(',').map(s => s.trim()).filter(Boolean)
-  const ip = hops[hops.length - 1] || ''
-  return /^[0-9a-fA-F:.]{2,45}$/.test(ip) ? ip : 'unknown'
+  const ok = (v: string) => /^[0-9a-fA-F:.]{2,45}$/.test(v)
+  const cf = (req.headers.get('cf-connecting-ip') || '').trim()
+  return ok(cf) ? cf : 'unknown'
 }
 
 /** @internal test seam: point at the emulator (or a fake fetch) and forget cached tokens. */

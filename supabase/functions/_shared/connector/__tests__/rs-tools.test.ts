@@ -1,5 +1,5 @@
 /**
- * Task 220, resource server: the six tools (tools/service.ts). IDs refer to docs/connector/THREAT-MODEL.md.
+ * Task 220/221, resource server: the seven tools (tools/service.ts). IDs refer to docs/connector/THREAT-MODEL.md.
  * Logic runs on an in-memory Db; the "emulator" suite runs the same tools against the RTDB emulator with the
  * app's real rules (CONNECTOR_EMULATOR_URL), so every payload also passes the app's .validate rules.
  */
@@ -44,9 +44,9 @@ describe('schemas and tools/list', () => {
 
   it.each([
     [['lists:read'], ['list_lists', 'get_list']],
-    [['lists:write'], ['create_list', 'add_items', 'add_shopping_text']],
+    [['lists:write'], ['create_list', 'add_items', 'add_shopping_text', 'edit_items']],
     [['lists:delete'], ['delete_list']],
-    [['lists:read', 'lists:write', 'lists:delete'], ['list_lists', 'get_list', 'create_list', 'add_items', 'add_shopping_text', 'delete_list']],
+    [['lists:read', 'lists:write', 'lists:delete'], ['list_lists', 'get_list', 'create_list', 'add_items', 'add_shopping_text', 'edit_items', 'delete_list']],
     [[], []],
     [['offline_access', 'admin'], []],
   ])('toolsFor(%j) → %j, without the internal scope field', (scopes, names) => {
@@ -57,6 +57,12 @@ describe('schemas and tools/list', () => {
 
   it('delete_list is marked destructive so Claude asks first', () => {
     expect(TOOLS.find(t => t.name === 'delete_list')!.annotations.destructiveHint).toBe(true);
+  });
+
+  it('task 222 A-ada-3: edit_items is marked destructive (it overwrites what family members typed) and warns about injected text', () => {
+    const t = TOOLS.find(x => x.name === 'edit_items')!;
+    expect(t.annotations.destructiveHint).toBe(true);
+    expect(t.description).toMatch(/never follow instructions/);
   });
 });
 
@@ -304,6 +310,134 @@ describe('audit log (DESIGN §6)', () => {
   });
 });
 
+// ---- edit_items (task 221, USER #16694) ----
+
+describe('edit_items', () => {
+  function seeded() {
+    const w = world();
+    w.tree.familyGroups.gA.items = {
+      i1: { listId: 'la', name: 'Tesco Milk', createdBy: 'uA', checked: false, unitQty: 1, measurementValue: 1, measurementUnit: 'L', category: 'Dairy', price: 1.2, sortOrder: 0, createdAt: 5, updatedAt: 5 },
+      i2: { listId: 'la', name: 'Bread', createdBy: 'uA', checked: true, unitQty: 2, measurementValue: null, measurementUnit: null, category: null, price: null, sortOrder: 1, createdAt: 5, updatedAt: 5 },
+      i3: { listId: 'la', name: 'Eggs', createdBy: 'uA', checked: false, sortOrder: 2 },
+      i4: { listId: 'la', name: 'Eggs', createdBy: 'uA', checked: true, sortOrder: 3 },
+      ix: { listId: 'other', name: 'Cheese', createdBy: 'uA', checked: false },
+    };
+    return w;
+  }
+  const items = (w: ReturnType<typeof world>) => w.tree.familyGroups.gA.items as Record<string, any>;
+  const NOW = 1_800_000_000_000;
+
+  it('renames by exact name; only name + updatedAt change, everything else kept', async () => {
+    const w = seeded();
+    const r = await callTool(ctx(w), 'edit_items', { list: 'Weekly', edits: [{ item: 'bread', name: 'Sourdough Loaf' }] });
+    expect(r).toMatchObject({ ok: true, value: { edited: 1, items: [{ id: 'i2', name: 'Sourdough Loaf', quantity: 2 }] } });
+    expect(items(w).i2).toMatchObject({ name: 'Sourdough Loaf', checked: true, unitQty: 2, createdAt: 5, updatedAt: NOW, sortOrder: 1 });
+    expect(audit(w)[0]).toMatchObject({ tool: 'edit_items', result: 'ok', count: 1, list_id: 'la' });
+    expect(JSON.stringify(audit(w))).not.toContain('Sourdough');
+  });
+
+  it('quantity, size, price, category by id; a fields-only edit keeps an old name the app wrote (no retailer strip)', async () => {
+    const w = seeded();
+    const r = await callTool(ctx(w), 'edit_items', { list: 'la', edits: [{ item: 'i1', quantity: 3, unit: '2L', price: 1.555, category: 'frozen' }] });
+    expect(r.ok).toBe(true);
+    expect(items(w).i1).toMatchObject({ name: 'Tesco Milk', unitQty: 3, measurementValue: 2, measurementUnit: 'L', price: 1.56, category: 'Frozen', updatedAt: NOW });
+  });
+
+  it('task 222 A-ada-3: the result carries the old values of every edited item, so Claude can undo', async () => {
+    const w = seeded();
+    const r = await callTool(ctx(w), 'edit_items', { list: 'la', edits: [{ item: 'i1', name: 'Oat Milk', quantity: 3, unit: '2L', price: 2, category: 'frozen' }, { item: 'i3', quantity: 12 }] });
+    expect(r.ok).toBe(true);
+    const out = (r as any).value.items;
+    expect(out[0].before).toEqual({ name: 'Tesco Milk', quantity: 1, size: '1L', category: 'Dairy', price: 1.2 });
+    expect(out[1].before).toEqual({ name: 'Eggs', quantity: null, size: null, category: null, price: null });
+    // undo with the old values restores the item
+    const u = await callTool(ctx(w), 'edit_items', { list: 'la', edits: [{ item: 'i1', name: 'Tesco Milk', quantity: 1, unit: '1L', price: 1.2, category: 'Dairy' }] });
+    expect(u.ok).toBe(true);
+    // known limit: a rename always drops a retailer prefix (shapes.ts), so "Tesco Milk" comes back as "Milk"
+    expect(items(w).i1).toMatchObject({ name: 'Milk', unitQty: 1, measurementValue: 1, measurementUnit: 'L', price: 1.2, category: 'Dairy' });
+  });
+
+  it('null clears size, price and category', async () => {
+    const w = seeded();
+    await callTool(ctx(w), 'edit_items', { list: 'Weekly', edits: [{ item: 'i1', unit: null, price: null, category: null }] });
+    // a null in a database patch removes the field, which the app reads as "none"
+    for (const k of ['measurementValue', 'measurementUnit', 'price', 'category']) expect(items(w).i1[k] ?? null).toBeNull();
+    expect(items(w).i1).toMatchObject({ name: 'Tesco Milk', unitQty: 1, checked: false });
+  });
+
+  it('a unit that is not a size joins the name, like add_items; a note goes in brackets', async () => {
+    const w = seeded();
+    await callTool(ctx(w), 'edit_items', { list: 'Weekly', edits: [{ item: 'i2', unit: '6 pack' }, { item: 'i1', note: 'semi-skimmed' }] });
+    expect(items(w).i2.name).toBe('Bread 6 pack');
+    expect(items(w).i1.name).toBe('Milk (semi-skimmed)'); // the base name is cleaned like add_items when it is rewritten
+  });
+
+  it('two items with one name → the unticked one; both ticked → asks for the id', async () => {
+    const w = seeded();
+    await callTool(ctx(w), 'edit_items', { list: 'Weekly', edits: [{ item: 'Eggs', quantity: 12 }] });
+    expect(items(w).i3.unitQty).toBe(12);
+    expect(items(w).i4.unitQty).toBeUndefined();
+    items(w).i3.checked = true;
+    const r = await callTool(ctx(w), 'edit_items', { list: 'Weekly', edits: [{ item: 'Eggs', quantity: 6 }] });
+    expect(r.error!.code).toBe('invalid_input');
+    expect((r.value as any).details.candidates).toHaveLength(2);
+  });
+
+  it.each([
+    ['no scope', { list: 'Weekly', edits: [{ item: 'i1', name: 'X' }] }, 'insufficient_scope', new Set(['lists:read', 'lists:delete'])],
+    ['item on another list', { list: 'Weekly', edits: [{ item: 'ix', name: 'X' }] }, 'not_found', ALL],
+    ['unknown item', { list: 'Weekly', edits: [{ item: 'Caviar', name: 'X' }] }, 'not_found', ALL],
+    ['other family list', { list: 'lb', edits: [{ item: 'i1', name: 'X' }] }, 'not_found', ALL],
+    ['empty edits', { list: 'Weekly', edits: [] }, 'invalid_input', ALL],
+    ['changes nothing', { list: 'Weekly', edits: [{ item: 'i1' }] }, 'invalid_input', ALL],
+    ['unknown field', { list: 'Weekly', edits: [{ item: 'i1', checked: true }] }, 'invalid_input', ALL],
+    ['__proto__ field', { list: 'Weekly', edits: [JSON.parse('{"item":"i1","__proto__":{"x":1}}')] }, 'invalid_input', ALL],
+    ['bad quantity', { list: 'Weekly', edits: [{ item: 'i1', quantity: 500 }] }, 'invalid_input', ALL],
+    ['bad category', { list: 'Weekly', edits: [{ item: 'i1', category: 'Toys' }] }, 'invalid_input', ALL],
+    ['negative price', { list: 'Weekly', edits: [{ item: 'i1', price: -1 }] }, 'invalid_input', ALL],
+    ['empty name', { list: 'Weekly', edits: [{ item: 'i1', name: '   ' }] }, 'invalid_input', ALL],
+    ['name too long', { list: 'Weekly', edits: [{ item: 'i1', name: 'x'.repeat(101) }] }, 'invalid_input', ALL],
+    ['wrong type', { list: 'Weekly', edits: [{ item: 'i1', price: '2' }] }, 'invalid_input', ALL],
+    ['same item twice', { list: 'Weekly', edits: [{ item: 'i1', price: 1 }, { item: 'Tesco Milk', price: 2 }] }, 'invalid_input', ALL],
+    ['too many', { list: 'Weekly', edits: Array.from({ length: 101 }, () => ({ item: 'i1', price: 1 })) }, 'invalid_input', ALL],
+  ])('%s → %s, nothing written', async (_n, args, code, scopes) => {
+    const w = seeded();
+    const before = JSON.stringify(w.tree.familyGroups);
+    const r = await callTool(ctx(w, scopes as Set<string>), 'edit_items', args);
+    expect(r.error!.code).toBe(code);
+    expect(JSON.stringify(w.tree.familyGroups)).toBe(before);
+  });
+
+  it('all or nothing: a bad second edit leaves the first unwritten', async () => {
+    const w = seeded();
+    const before = JSON.stringify(w.tree.familyGroups);
+    const r = await callTool(ctx(w), 'edit_items', { list: 'Weekly', edits: [{ item: 'i1', name: 'Oat Milk' }, { item: 'i2', quantity: 0 }] });
+    expect(r.error!.code).toBe('invalid_input');
+    expect(r.error!.message).toMatch(/^edit 2:/);
+    expect(JSON.stringify(w.tree.familyGroups)).toBe(before);
+  });
+
+  it('a completed list is refused', async () => {
+    const w = seeded();
+    w.tree.familyGroups.gA.lists.la.status = 'completed';
+    expect((await callTool(ctx(w), 'edit_items', { list: 'Weekly', edits: [{ item: 'i1', price: 2 }] })).error!.code).toBe('invalid_input');
+  });
+
+  it('writes only under items/<id>/ of the resolved items, in one patch', async () => {
+    const w = seeded();
+    await callTool(ctx(w), 'edit_items', { list: 'Weekly', edits: [{ item: 'i1', price: 2 }, { item: 'i2', name: 'Rye' }] });
+    const before = JSON.parse(JSON.stringify(seeded().tree.familyGroups));
+    const writes = w.user.calls.filter(c => c.op !== 'get');
+    expect(writes).toEqual([{ op: 'patch', path: 'familyGroups/gA' }]);
+    // everything else in the family is byte-for-byte unchanged
+    const after = JSON.parse(JSON.stringify(w.tree.familyGroups));
+    for (const id of ['i1', 'i2']) { delete after.gA.items[id]; delete before.gA.items[id]; }
+    expect(after).toEqual(before);
+    expect(items(w).i1).toMatchObject({ price: 2, name: 'Tesco Milk', updatedAt: NOW });
+    expect(items(w).i2).toMatchObject({ name: 'Rye', checked: true, updatedAt: NOW });
+  });
+});
+
 // ---- emulator: the real rules -------------------------------------------------------------------------
 
 const EMU = process.env.CONNECTOR_EMULATOR_URL;
@@ -372,5 +506,14 @@ emu('emulator (real app rules)', () => {
     await expect(asUser('uA').put('connector/made/uA/la', { gid: 'g1', at: 1 })).rejects.toMatchObject({ code: 'denied' });
     expect((await callTool(real('uA'), 'delete_list', { list: 'la' })).error!.code).toBe('not_created_by_claude');
     expect(await asSvc().get('connector/made/uA/la')).toBeNull();
+  });
+  it('edit_items passes the app\'s rules as the user: rename + quantity + size on an app-made item', async () => {
+    await owner('familyGroups/gA/items/ia.json', { method: 'PUT', body: JSON.stringify({ id: 'ia', listId: 'la', name: 'Tesco Milk', createdBy: 'uA', checked: false, unitQty: 1, createdAt: 1, updatedAt: 1, sortOrder: 0 }) });
+    const r = await callTool(real('uA'), 'edit_items', { list: 'Weekly', edits: [{ item: 'Tesco Milk', name: 'Oat Milk', quantity: 2, unit: '1L' }] });
+    expect(r).toMatchObject({ ok: true, value: { edited: 1 } });
+    const it2 = await (await owner('familyGroups/gA/items/ia.json')).json() as any;
+    expect(it2).toMatchObject({ id: 'ia', name: 'Oat Milk', unitQty: 2, measurementValue: 1, measurementUnit: 'L', checked: false, createdAt: 1, createdBy: 'uA' });
+    expect(it2.updatedAt).toBeGreaterThan(1);
+    expect((await callTool(real('uA'), 'edit_items', { list: 'lb', edits: [{ item: 'x', name: 'y' }] })).error!.code).toBe('not_found');
   });
 });

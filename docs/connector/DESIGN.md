@@ -210,7 +210,7 @@ the 90-day rotations goes into the existing monitoring (Sentinel-style Discord p
 | Scope | Consent text | Tools it allows |
 |---|---|---|
 | `lists:read` | "See your family's shopping lists and their items" | `list_lists`, `get_list` |
-| `lists:write` | "Create new lists and add items to lists" | `create_list`, `add_items`, `add_shopping_text` |
+| `lists:write` | "Create new lists, add items and edit items" (task 221) | `create_list`, `add_items`, `add_shopping_text`, `edit_items` |
 | `lists:delete` | "Delete lists **that Claude created**. It can never delete lists made in the app" | `delete_list` |
 | `offline_access` | (not shown; keeps you signed in for up to 30 days of inactivity) | — |
 
@@ -221,6 +221,10 @@ the 90-day rotations goes into the existing monitoring (Sentinel-style Discord p
   marker on the list itself would not do: any family member can write any list field (database.rules.json:102), so
   it would be forgeable from the app. The delete is the app's own soft-delete patch (219's `deleteListPatch`).
 - `delete_list` carries `destructiveHint: true`, so Claude asks the user before calling it.
+- `edit_items` (task 221, USER #16694): rename, quantity, pack size, price, category or a note on items of an active
+  list, found by id or exact name. Only the passed fields plus `updatedAt` are written (like the app's
+  `ItemManager.updateItem`), all edits in one patch, nothing written if any edit is invalid. It never ticks, removes
+  or moves items, and keeps an app-written name unless the name itself changes. Up to 100 edits per call.
 - Limits (219's, enforced again on the server): 200 items per call, 100-character names, 60-character notes,
   100 KB shopping text, 100 lists listed, 64 KB JSON-RPC body.
 

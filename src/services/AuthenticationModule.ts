@@ -1140,6 +1140,17 @@ class AuthenticationModule {
   }
 
   /**
+   * Remove another member from the family (task 222, A10). Only the family's creator may, and never themselves
+   * this way (database rules). Their join request is cleared too, so nobody re-approves it by mistake; there may
+   * be none, which the rules refuse, so that is a separate write whose refusal is ignored.
+   */
+  async removeMember(groupId: string, memberUid: string): Promise<void> {
+    const db = getDatabase();
+    await remove(ref(db, `/familyGroups/${groupId}/memberIds/${memberUid}`));
+    await remove(ref(db, `/familyGroups/${groupId}/joinRequests/${memberUid}`)).catch(() => {});
+  }
+
+  /**
    * Reject a pending join request (called by an existing group member).
    */
   async rejectJoinRequest(groupId: string, requestUserId: string): Promise<void> {

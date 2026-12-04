@@ -59,6 +59,10 @@ describe('scopes', () => {
     expect(core.scopeBoxes(['lists:read']).every(b => b.label.length > 10)).toBe(true);
   });
 
+  it('task 221: the write box says it also edits items (edit_items runs under lists:write)', () => {
+    expect(core.scopeBoxes(['lists:write'])[0].label).toBe('Create lists, add items and edit items');
+  });
+
   it('linus #16549: offline_access goes with the decision whenever it was asked', () => {
     expect(core.decisionScopes(['lists:read', 'offline_access'], ['lists:read'])).toEqual(['lists:read', 'offline_access']);
     expect(core.decisionScopes(['lists:read'], ['lists:read'])).toEqual(['lists:read']);

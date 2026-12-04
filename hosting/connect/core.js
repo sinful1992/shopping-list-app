@@ -7,7 +7,7 @@ export const OFFLINE = 'offline_access';
 
 export const SCOPE_TEXT = {
   'lists:read': "See your family's shopping lists and their items",
-  'lists:write': 'Create new lists and add items to lists',
+  'lists:write': 'Create lists, add items and edit items',
   'lists:delete': 'Delete lists that Claude created. It can never delete lists made in the app',
 };
 
