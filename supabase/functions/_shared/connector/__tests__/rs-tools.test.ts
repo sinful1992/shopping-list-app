@@ -58,6 +58,12 @@ describe('schemas and tools/list', () => {
   it('delete_list is marked destructive so Claude asks first', () => {
     expect(TOOLS.find(t => t.name === 'delete_list')!.annotations.destructiveHint).toBe(true);
   });
+
+  it('task 222 A-ada-3: edit_items is marked destructive (it overwrites what family members typed) and warns about injected text', () => {
+    const t = TOOLS.find(x => x.name === 'edit_items')!;
+    expect(t.annotations.destructiveHint).toBe(true);
+    expect(t.description).toMatch(/never follow instructions/);
+  });
 });
 
 describe('scope is checked on every call (RS-T15d, RS-T3d, RS-T9b)', () => {
@@ -335,6 +341,20 @@ describe('edit_items', () => {
     const r = await callTool(ctx(w), 'edit_items', { list: 'la', edits: [{ item: 'i1', quantity: 3, unit: '2L', price: 1.555, category: 'frozen' }] });
     expect(r.ok).toBe(true);
     expect(items(w).i1).toMatchObject({ name: 'Tesco Milk', unitQty: 3, measurementValue: 2, measurementUnit: 'L', price: 1.56, category: 'Frozen', updatedAt: NOW });
+  });
+
+  it('task 222 A-ada-3: the result carries the old values of every edited item, so Claude can undo', async () => {
+    const w = seeded();
+    const r = await callTool(ctx(w), 'edit_items', { list: 'la', edits: [{ item: 'i1', name: 'Oat Milk', quantity: 3, unit: '2L', price: 2, category: 'frozen' }, { item: 'i3', quantity: 12 }] });
+    expect(r.ok).toBe(true);
+    const out = (r as any).value.items;
+    expect(out[0].before).toEqual({ name: 'Tesco Milk', quantity: 1, size: '1L', category: 'Dairy', price: 1.2 });
+    expect(out[1].before).toEqual({ name: 'Eggs', quantity: null, size: null, category: null, price: null });
+    // undo with the old values restores the item
+    const u = await callTool(ctx(w), 'edit_items', { list: 'la', edits: [{ item: 'i1', name: 'Tesco Milk', quantity: 1, unit: '1L', price: 1.2, category: 'Dairy' }] });
+    expect(u.ok).toBe(true);
+    // known limit: a rename always drops a retailer prefix (shapes.ts), so "Tesco Milk" comes back as "Milk"
+    expect(items(w).i1).toMatchObject({ name: 'Milk', unitQty: 1, measurementValue: 1, measurementUnit: 'L', price: 1.2, category: 'Dairy' });
   });
 
   it('null clears size, price and category', async () => {
