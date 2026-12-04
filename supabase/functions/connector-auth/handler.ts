@@ -8,7 +8,7 @@
 //
 // Dependencies that reach outside (Firebase ID tokens, CIMD fetch, clock) are injected so the e2e and the unit
 // tests run the real code. All storage goes through db.ts as svc:connector, only under connector/.
-import { asSvc, clientIp, conditionalUpdate, DbError, isSafeKey, isSafeUid, rateLimit } from './_connector/db.ts'
+import { asSvc, clientIp, conditionalUpdate, DbError, isSafeKey, isSafeUid, limitAnon } from './_connector/db.ts'
 import type { Db } from './_connector/db.ts'
 import { SCOPES, signAccessToken, TokenError, verifyAccessToken } from './_connector/tokens.ts'
 import type { Scope } from './_connector/tokens.ts'
@@ -24,7 +24,8 @@ export interface AuthDeps {
   now?: () => number
   /** test seams */
   svc?: Db
-  rate?: (bucket: string, limit: number, windowMs: number) => Promise<{ ok: boolean; retryAfterS: number }>
+  /** memory-only limit for callers not verified yet (db.ts limitAnon); never a database write (task 222 A2) */
+  anon?: (route: string, key: string, perMin: number) => boolean
   log?: (line: Record<string, unknown>) => void
   /** chance per /start of sweeping expired pending requests and codes (default 0.05) */
   sweepChance?: number
@@ -46,7 +47,7 @@ export const AUTH_TIME_MAX_S = 600
 export const MAX_GRANTS = 5
 export const CIMD_FRESH_MS = 3_600_000
 export const MAX_BODY = 16 * 1024
-export const LIMITS = { ipPerMin: 120, decisionsPerMin: 10 }
+export const LIMITS = { ipPerMin: 120, decisionsPerMin: 10, routePerMin: 3000 }
 
 const BASE_HEADERS = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', Pragma: 'no-cache' }
 const CONSENT_ROUTES = new Set(['start', 'decision', 'grant-scopes'])
@@ -287,7 +288,7 @@ export function checkRedirect(clientId: string, doc: Cimd, redirect: string): { 
 
 export function createAuthHandler(deps: AuthDeps): (req: Request) => Promise<Response> {
   const now = deps.now ?? Date.now
-  const rate = deps.rate ?? rateLimit
+  const anon = deps.anon ?? ((route: string, key: string, perMin: number) => limitAnon(route, key, perMin, now()))
   const log = deps.log ?? ((l: Record<string, unknown>) => console.log(JSON.stringify(l)))
   const sweepChance = deps.sweepChance ?? 0.05
   const db = () => deps.svc ?? asSvc()
@@ -650,13 +651,12 @@ export function createAuthHandler(deps: AuthDeps): (req: Request) => Promise<Res
       }
       if (req.method !== 'POST') return json(405, { error: 'method_not_allowed' }, { Allow: 'POST', ...cors })
 
-      const ipHash = (await sha256hex(clientIp(req))).slice(0, 8)
-      const ipr = await rate(`ip_${ipHash}_m`, LIMITS.ipPerMin, 60_000)
-      if (!ipr.ok) return json(429, { error: 'rate_limited' }, { 'Retry-After': String(ipr.retryAfterS), ...cors })
-      if (route === 'decision') {
-        const d = await rate(`dec_${ipHash}_m`, LIMITS.decisionsPerMin, 60_000)
-        if (!d.ok) return json(429, { error: 'rate_limited' }, { 'Retry-After': String(d.retryAfterS), ...cors })
-      }
+      // Every route is reachable before any sign-in, so the limits live in memory: a flood costs no database
+      // write (task 222 A2). The whole-route cap bounds the work even when the client IP cannot be trusted.
+      const ip = clientIp(req)
+      const busy = () => json(429, { error: 'rate_limited' }, { 'Retry-After': String(60 - Math.floor((now() % 60_000) / 1000)), ...cors })
+      if (!anon('auth', '*', LIMITS.routePerMin) || !anon('auth-ip', ip, LIMITS.ipPerMin)) return busy()
+      if (route === 'decision' && !anon('auth-dec', ip, LIMITS.decisionsPerMin)) return busy()
 
       const text = await readCapped(req)
       if (text === null) return json(413, { error: 'payload_too_large' }, cors)
