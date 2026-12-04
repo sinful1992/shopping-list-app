@@ -24,7 +24,7 @@ export interface AuthDeps {
   now?: () => number
   /** test seams */
   svc?: Db
-  /** memory-only limit for callers not verified yet (db.ts limitAnon); never a database write (task 222 A2) */
+  /** memory-only limit for callers not verified yet (db.ts limitAnon); never a database write */
   anon?: (route: string, key: string, perMin: number) => boolean
   log?: (line: Record<string, unknown>) => void
   /** chance per /start of sweeping expired pending requests and codes (default 0.05) */
@@ -38,7 +38,7 @@ export const PENDING_TTL_MS = 10 * 60_000
 export const CODE_TTL_MS = 60_000
 /** a used code is kept this long after it expires, so a late replay still revokes its grant */
 export const CODE_TOMBSTONE_MS = 10 * 60_000
-/** At most this many expired records are deleted per sweep: never a GET of the whole tree (task 222 A2). */
+/** At most this many expired records are deleted per sweep: never a GET of the whole tree. */
 export const SWEEP_BATCH = 200
 export const REFRESH_GRACE_MS = 30_000
 export const REFRESH_IDLE_MS = 30 * 86_400_000
@@ -651,13 +651,12 @@ export function createAuthHandler(deps: AuthDeps): (req: Request) => Promise<Res
       }
       if (req.method !== 'POST') return json(405, { error: 'method_not_allowed' }, { Allow: 'POST', ...cors })
 
-      // Every route is reachable before any sign-in, so the limits live in memory: a flood costs no database
-      // write (task 222 A2). The whole-route cap bounds the work even when the client IP cannot be trusted.
+      // Limits before sign-in live in memory, per caller and per route.
       const ip = clientIp(req)
       const busy = () => json(429, { error: 'rate_limited' }, { 'Retry-After': String(60 - Math.floor((now() % 60_000) / 1000)), ...cors })
       if (!anon('auth', '*', LIMITS.routePerMin) || !anon('auth-ip', ip, LIMITS.ipPerMin)) return busy()
       if (route === 'decision' && !anon('auth-dec', ip, LIMITS.decisionsPerMin)) return busy()
-      // /start writes a pending record; a real user calls it once per connect (linus #16731).
+      // /start writes a pending record; a real user calls it once per connect.
       if (route === 'start' && !anon('auth-start', ip, LIMITS.startsPerMin)) return busy()
 
       const text = await readCapped(req)

@@ -1,6 +1,6 @@
 import { canRemoveMember } from '../familyPermissions';
 
-describe('canRemoveMember (task 222, A10)', () => {
+describe('canRemoveMember', () => {
   it('the creator sees it on other members', () => {
     expect(canRemoveMember('c', 'c', 'bob')).toBe(true);
   });

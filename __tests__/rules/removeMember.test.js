@@ -1,7 +1,6 @@
 /**
- * Task 222, A10 (linus #16741): nobody could remove another member, so an unwanted member (an ex-partner, someone
- * let in through a leaked invite code) kept reading every list for ever. Now the family's creator, while still a
- * member, can remove another member; nobody else can, and nobody can remove the creator.
+ * Removing a family member: the family's creator, while still a member, can remove another member; nobody else
+ * can, and nobody can remove the creator.
  *
  * Run with `npm run test:rules`.
  */
@@ -38,7 +37,7 @@ const member = async (uid) => {
   return v;
 };
 
-describe('A10: the creator can remove a member', () => {
+describe('the creator can remove a member', () => {
   it('creator removes Eve, and Eve then reads nothing of the family', async () => {
     await assertSucceeds(remove(ref(as(CREATOR), M(EVE))));
     expect(await member(EVE)).toBeNull();
@@ -55,7 +54,7 @@ describe('A10: the creator can remove a member', () => {
   });
 });
 
-describe('A10: everyone else is refused', () => {
+describe('everyone else is refused', () => {
   it('an ordinary member cannot remove another member', async () => {
     await assertFails(remove(ref(as(BOB), M(EVE))));
   });

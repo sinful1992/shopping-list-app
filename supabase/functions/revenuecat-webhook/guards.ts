@@ -1,8 +1,6 @@
-// Input guards for the RevenueCat webhook (task 222, ATTACK-REPORT A5/A6).
+// Input guards for the RevenueCat webhook.
 //
-// The app calls Purchases.logIn(user.uid), so the RevenueCat app_user_id is a string the CLIENT chose: a patched
-// app can log in as any string and buy something cheap. That string, and the familyGroupId read with it, are put
-// into admin-token database URLs, so each must be a plain key: no '/', '.', '?', '#', '$', '[', ']', no '..',
+// The app user id and the familyGroupId read with it go into database URLs, so each must be a plain key: no '/', '.', '?', '#', '$', '[', ']', no '..',
 // no control characters. Anything else is skipped (200, nothing written), never used in a path.
 
 /** A Firebase Auth uid: letters, digits, '_', '-', ':' or '@', 1–128 chars. */
@@ -20,7 +18,7 @@ export function isEventTime(v: unknown): v is number {
   return typeof v === 'number' && Number.isSafeInteger(v) && v > 0
 }
 
-/** `Authorization: Bearer <secret>` compared without an early exit (A6: no timing oracle on the secret). */
+/** `Authorization: Bearer <secret>` compared without an early exit. */
 export function bearerMatches(header: string | null, secret: string): boolean {
   if (!secret) return false
   const want = `Bearer ${secret}`

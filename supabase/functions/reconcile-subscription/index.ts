@@ -359,7 +359,7 @@ serve(async (req) => {
       )
     }
 
-    // Bound to this family; a family the subscription paid for before is released (task 222 A9).
+    // Bound to this family; a family the subscription paid for before is released.
     const billingDb: BillingDb = {
       get: firebaseGet,
       patch: firebaseUpdate,

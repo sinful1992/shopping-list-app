@@ -166,7 +166,7 @@ export async function dbAccessToken(): Promise<string> {
 
 /**
  * A family id or uid as it may appear in a database path: a plain key, never `/ . # $ [ ]`, `?`, `%` or control
- * characters, so a crafted id cannot point the admin read somewhere else (task 222).
+ * characters.
  */
 export function isPlainKey(v: unknown): v is string {
   return typeof v === 'string' && v.length > 0 && v.length <= 128 && !/[./#$[\]?%\\\x00-\x20\x7f]/.test(v)
@@ -206,10 +206,7 @@ export async function groupMemberIds(familyGroupId: unknown): Promise<Set<string
   return new Set(Object.entries(ids as Record<string, unknown>).filter(([, v]) => v === true).map(([k]) => k))
 }
 
-/**
- * Device tokens split by whether their owner is still in the family. Tokens are not removed when someone leaves,
- * so without this an ex-member kept getting the family's notifications (task 222).
- */
+/** Device tokens split by whether their owner is still in the family. */
 export function onlyCurrentMembers<T extends { user_id: string }>(rows: T[], members: Set<string>): { send: T[]; gone: T[] } {
   const send: T[] = []
   const gone: T[] = []

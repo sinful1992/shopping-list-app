@@ -1140,7 +1140,7 @@ class AuthenticationModule {
   }
 
   /**
-   * Remove another member from the family (task 222, A10). Only the family's creator may, and never themselves
+   * Remove another member from the family. Only the family's creator may, and never themselves
    * this way (database rules). Their join request is cleared too, so nobody re-approves it by mistake; there may
    * be none, which the rules refuse, so that is a separate write whose refusal is ignored.
    */

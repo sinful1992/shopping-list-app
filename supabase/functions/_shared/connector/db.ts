@@ -250,9 +250,8 @@ export async function conditionalUpdate<T, R = T>(db: Db, path: string,
 
 /**
  * Fixed-window counter at connector/rate/<bucket>, record {n, window}: ONE record per bucket whatever the window,
- * so the rate tree never grows past one record per bucket (task 222 A1/A-ada-1: the old <bucket>_<window> keys
- * piled up for callers that never came back). Counts this call and says whether it is within `limit`. Once a
- * bucket is over its limit nothing more is written in that window, so a flood costs reads, not writes.
+ * so the rate tree never grows past one record per bucket. Counts this call and says whether it is within
+ * `limit`. Once a bucket is over its limit nothing more is written in that window.
  * Call it only for a caller whose token has verified (a uid bucket): an anonymous caller is limited in memory
  * by limitAnon and never writes to the database.
  */
@@ -278,9 +277,8 @@ const _anon = new Map<string, { w: number; n: number }>()
 /**
  * Per-isolate, memory-only fixed one-minute window for callers we cannot trust yet (no verified token):
  * `route` + `key` (an IP, or '*' for a whole-route cap). True = within `perMin`. Never touches the database,
- * so a flood of unauthenticated calls costs no writes (task 222 A1/A2). When the table is full of live keys a
- * NEW key is refused for the rest of the minute: a key-rotating flood cannot evict the counters of the callers
- * it is flooding with, and the whole-route cap still bounds the work.
+ * When the table is full of live keys a NEW key is refused for the rest of the minute, so existing counters are
+ * never evicted.
  */
 export function limitAnon(route: string, key: string, perMin: number, nowMs: number = Date.now()): boolean {
   const w = Math.floor(nowMs / 60_000)
@@ -302,12 +300,7 @@ export function limitAnon(route: string, key: string, perMin: number, nowMs: num
 export function __resetAnonForTests(): void { _anon.clear() }
 
 /**
- * The client IP for limitAnon (task 222 A1, staging probe 4 Dec on connector-mcp-staging). Supabase sits behind
- * Cloudflare: cf-connecting-ip is the caller's address and a caller cannot set it (Cloudflare refuses the request,
- * error 1000). X-Forwarded-For arrives as "<client>,<client>, <rotating AWS balancer>": the old right-most choice
- * was the balancer and never stable. XFF is NOT used as a fallback (ada #16736): its first hop is client-written
- * wherever a path skips Cloudflare, so a missing cf-connecting-ip means 'unknown' (one shared bucket; the
- * whole-route cap still holds).
+ * The client IP for limitAnon: Cloudflare's cf-connecting-ip, or 'unknown' when it is missing (one shared bucket).
  */
 export function clientIp(req: Request): string {
   const ok = (v: string) => /^[0-9a-fA-F:.]{2,45}$/.test(v)

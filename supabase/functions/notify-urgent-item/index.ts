@@ -121,8 +121,7 @@ serve(async (req) => {
       throw error
     }
 
-    // Only people still in the family: tokens are not removed when someone leaves, so without this an
-    // ex-member kept getting the family's notifications (task 222). If the members can't be read, send nothing.
+    // Only people still in the family. If the members can't be read, send nothing.
     let members: Set<string>
     try {
       members = await groupMemberIds(record.family_group_id)

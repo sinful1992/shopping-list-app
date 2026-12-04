@@ -1,5 +1,5 @@
 /**
- * Task 220/221, resource server: the seven tools (tools/service.ts). IDs refer to docs/connector/THREAT-MODEL.md.
+ * Task 220/221, resource server: the seven tools (tools/service.ts). IDs refer to the private threat model.
  * Logic runs on an in-memory Db; the "emulator" suite runs the same tools against the RTDB emulator with the
  * app's real rules (CONNECTOR_EMULATOR_URL), so every payload also passes the app's .validate rules.
  */
@@ -343,7 +343,7 @@ describe('edit_items', () => {
     expect(items(w).i1).toMatchObject({ name: 'Tesco Milk', unitQty: 3, measurementValue: 2, measurementUnit: 'L', price: 1.56, category: 'Frozen', updatedAt: NOW });
   });
 
-  it('task 222 A-ada-3: the result carries the old values of every edited item, so Claude can undo', async () => {
+  it('the result carries the old values of every edited item, so Claude can undo', async () => {
     const w = seeded();
     const r = await callTool(ctx(w), 'edit_items', { list: 'la', edits: [{ item: 'i1', name: 'Oat Milk', quantity: 3, unit: '2L', price: 2, category: 'frozen' }, { item: 'i3', quantity: 12 }] });
     expect(r.ok).toBe(true);

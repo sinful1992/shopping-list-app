@@ -1,5 +1,4 @@
-// Task 222 A9: one subscription pays for one family. On the old code (tier set on the payer's current family
-// only, nothing recorded) the "moves on" and "expiry after moving" cases below left family A premium for ever.
+// One subscription pays for one family.
 import { readFileSync } from 'fs'
 import { join } from 'path'
 import { activeTier, bindSubscription, endSubscription, releaseGroup, MAX_MEMBERS_CHECKED, ENTITLEMENT_ID } from './billing'
@@ -44,7 +43,7 @@ describe('bindSubscription', () => {
     expect(s.tree.billing.payer).toEqual({ groupId: 'gA', tier: 'premium', at: 100 })
   })
 
-  it('the payer moves on to family B: B goes premium, A drops to free (old code: A stayed premium)', async () => {
+  it('the payer moves on to family B: B goes premium, A drops to free', async () => {
     const s = fakeDb({ familyGroups: { gA: fam(['other'], 'premium', 100), gB: fam(['payer']) }, billing: { payer: { groupId: 'gA', tier: 'premium', at: 100 } } })
     await bindSubscription(s.db, 'payer', 'gB', 'premium', 200)
     expect(s.tree.familyGroups.gA.subscriptionTier).toBe('free')
@@ -93,7 +92,7 @@ describe('bindSubscription', () => {
 })
 
 describe('endSubscription', () => {
-  it('expiry after moving releases the BOUND family, not only the current one (old code: A stayed premium)', async () => {
+  it('expiry after moving releases the BOUND family, not only the current one', async () => {
     const s = fakeDb({ familyGroups: { gA: fam(['other'], 'premium', 100), gC: fam(['payer']) }, billing: { payer: { groupId: 'gA', tier: 'premium', at: 100 } } })
     // payer now sits in gC (never paid for), the subscription was bound to gA
     expect(await endSubscription(s.db, 'payer', 'gC', 200)).toBe('gA')
@@ -101,7 +100,7 @@ describe('endSubscription', () => {
     expect(s.tree.billing.payer).toEqual({ groupId: 'gA', tier: 'free', at: 200 })
   })
 
-  it('a subscription from before task 222 (no binding) falls back to the current family, as before', async () => {
+  it('a subscription with no binding yet falls back to the current family, as before', async () => {
     const s = fakeDb({ familyGroups: { gA: fam(['payer'], 'premium', 100) } })
     expect(await endSubscription(s.db, 'payer', 'gA', 200)).toBe('gA')
     expect(s.tree.familyGroups.gA.subscriptionTier).toBe('free')
@@ -120,8 +119,8 @@ describe('endSubscription', () => {
   })
 })
 
-describe('task 222 A-ada-6: an EXPIRATION while the entitlement is still active', () => {
-  it('rebinds the family to the active tier instead of dropping it to free (old code: free)', async () => {
+describe('an EXPIRATION while the entitlement is still active', () => {
+  it('rebinds the family to the active tier instead of dropping it to free', async () => {
     const s = fakeDb({ familyGroups: { gA: fam(['payer'], 'premium', 100) }, billing: { payer: { groupId: 'gA', tier: 'premium', at: 100 } } })
     // monthly expired after a switch to yearly: the entitlement is still active on "yearly"
     expect(await endSubscription(s.db, 'payer', 'gA', 200, 'family')).toBeNull()
