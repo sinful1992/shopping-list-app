@@ -1,5 +1,8 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { bearerMatches, isEventTime, isSafeKey, isSafeUid } from './guards.ts'
+import { bindSubscription, endSubscription } from './billing.ts'
+import type { BillingDb } from './billing.ts'
 
 // --- Firebase RTDB helpers (inlined to avoid _shared import issues) ---
 
@@ -107,6 +110,12 @@ async function firebaseUpdate(path: string, data: any): Promise<void> {
   }
 }
 
+const billingDb: BillingDb = {
+  get: firebaseGet,
+  patch: firebaseUpdate,
+  setTier: (groupId, tier, at) => setFamilyTier(groupId, tier, at),
+}
+
 // --- Webhook logic ---
 
 const PRODUCT_TIER_MAP: Record<string, string> = {
@@ -122,9 +131,18 @@ const TIER_UPGRADE_EVENTS = new Set([
   'PRODUCT_CHANGE',
 ])
 
-async function lookupFamilyGroupId(appUserId: string): Promise<string | null> {
+/**
+ * The family of a RevenueCat user, or null. The app user id is client-chosen (Purchases.logIn), so it must be a
+ * plain uid before it goes into a path, and the stored group id a plain key (task 222 A5): otherwise
+ * "attackerUid/x" would read a value the attacker wrote under their own user node and retier another family.
+ */
+async function lookupFamilyGroupId(appUserId: unknown): Promise<string | null> {
+  if (!isSafeUid(appUserId)) {
+    console.warn('Skipping a webhook user id that is not a plain uid')
+    return null
+  }
   const familyGroupId = await firebaseGet(`/users/${appUserId}/familyGroupId`)
-  return familyGroupId || null
+  return isSafeKey(familyGroupId) ? familyGroupId : null
 }
 
 // --- Idempotency (inlined; the Supabase bundler does not resolve ../_shared
@@ -188,8 +206,7 @@ serve(async (req) => {
     return new Response('Server misconfigured', { status: 500 })
   }
 
-  const authHeader = req.headers.get('authorization')
-  if (!authHeader || authHeader !== `Bearer ${webhookSecret}`) {
+  if (!bearerMatches(req.headers.get('authorization'), webhookSecret)) {
     console.warn('Unauthorized webhook request')
     return new Response('Unauthorized', { status: 401 })
   }
@@ -209,6 +226,13 @@ serve(async (req) => {
   const { id: eventId, type, app_user_id, product_id, event_timestamp_ms } = event
 
   console.log(`Webhook event: id=${eventId}, type=${type}, user=${app_user_id}, product=${product_id}`)
+
+  // Without a usable time the tierUpdatedAt ratchet cannot order events (an undefined time would drop the
+  // ratchet from the PATCH and let a stale event win): acknowledge and write nothing (task 222 A5).
+  if (!isEventTime(event_timestamp_ms)) {
+    console.warn(`Webhook event ${eventId} has no usable event_timestamp_ms — skipping`)
+    return new Response('OK', { status: 200 })
+  }
 
   // Idempotency: claim the event id. A duplicate delivery (RC retry) is acked
   // without reprocessing. The claim is released in the catch below if processing
@@ -236,25 +260,24 @@ serve(async (req) => {
         return new Response('OK', { status: 200 })
       }
 
-      await setFamilyTier(familyGroupId, newTier, event_timestamp_ms)
+      // Bound to this family; a family it paid for before is released (task 222 A9).
+      await bindSubscription(billingDb, app_user_id, familyGroupId, newTier, event_timestamp_ms)
       return new Response('OK', { status: 200 })
     }
 
     if (type === 'TRANSFER') {
-      const transferredFrom: string[] = event.transferred_from || []
+      const transferredFrom: unknown[] = Array.isArray(event.transferred_from) ? event.transferred_from.slice(0, 20) : []
       for (const fromUserId of transferredFrom) {
-        const fromGroupId = await lookupFamilyGroupId(fromUserId)
-        if (fromGroupId) {
-          await setFamilyTier(fromGroupId, 'free', event_timestamp_ms)
-          console.log(`TRANSFER: set group ${fromGroupId} (from user ${fromUserId}) to free`)
-        }
+        if (!isSafeUid(fromUserId)) continue
+        const released = await endSubscription(billingDb, fromUserId, await lookupFamilyGroupId(fromUserId), event_timestamp_ms)
+        if (released) console.log(`TRANSFER: released group ${released} (from user ${fromUserId})`)
       }
 
       if (product_id) {
         const newTier = PRODUCT_TIER_MAP[product_id] || 'premium'
         const toGroupId = await lookupFamilyGroupId(app_user_id)
         if (toGroupId) {
-          await setFamilyTier(toGroupId, newTier, event_timestamp_ms)
+          await bindSubscription(billingDb, app_user_id, toGroupId, newTier, event_timestamp_ms)
         } else {
           console.warn(`TRANSFER destination user ${app_user_id} has no familyGroupId`)
         }
@@ -264,10 +287,11 @@ serve(async (req) => {
     }
 
     if (type === 'EXPIRATION') {
-      const familyGroupId = await lookupFamilyGroupId(app_user_id)
-      if (familyGroupId) {
-        await setFamilyTier(familyGroupId, 'free', event_timestamp_ms)
-      } else {
+      // The family the subscription was bound to, not just the payer's current one (task 222 A9).
+      const familyGroupId = isSafeUid(app_user_id)
+        ? await endSubscription(billingDb, app_user_id, await lookupFamilyGroupId(app_user_id), event_timestamp_ms)
+        : null
+      if (!familyGroupId) {
         console.warn(`EXPIRATION: user ${app_user_id} has no familyGroupId`)
       }
       return new Response('OK', { status: 200 })
