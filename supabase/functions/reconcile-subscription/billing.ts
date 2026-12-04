@@ -69,16 +69,41 @@ export async function bindSubscription(db: BillingDb, uid: string, groupId: stri
   return wrote
 }
 
+/** RevenueCat entitlement that unlocks premium, and product → tier (same as the app and reconcile-subscription). */
+export const ENTITLEMENT_ID = 'Family shopping list pro'
+export const PRODUCT_TIER_MAP: Record<string, string> = { monthly: 'premium', yearly: 'family', lifetime: 'family' }
+
+/**
+ * The tier a RevenueCat subscriber document (GET /v1/subscribers/<uid>) still pays for right now, or null. Task 222
+ * A-ada-6: one product's EXPIRATION (plan change, a second product, a patched app logged in as this uid) must not
+ * drop a family whose entitlement is still active.
+ */
+export function activeTier(rcData: unknown, nowMs: number): string | null {
+  const e = (rcData as { subscriber?: { entitlements?: Record<string, { expires_date?: unknown; product_identifier?: unknown }> } })
+    ?.subscriber?.entitlements?.[ENTITLEMENT_ID]
+  if (!e || typeof e !== 'object') return null
+  const active = e.expires_date === null || (typeof e.expires_date === 'string' && Date.parse(e.expires_date) > nowMs)
+  if (!active) return null
+  return typeof e.product_identifier === 'string' ? PRODUCT_TIER_MAP[e.product_identifier] ?? 'premium' : 'premium'
+}
+
 /**
  * `uid`'s subscription ended. The family it was bound to is released; with no binding yet (a subscription from
- * before task 222) `fallbackGroupId`, the payer's current family, is used as before.
+ * before task 222) `fallbackGroupId`, the payer's current family, is used as before. `stillActive` is activeTier() of
+ * the subscriber read just now: when it is a tier, the entitlement has NOT ended, so the family is rebound to that
+ * tier instead of released.
  */
-export async function endSubscription(db: BillingDb, uid: string, fallbackGroupId: string | null, at: number): Promise<string | null> {
+export async function endSubscription(db: BillingDb, uid: string, fallbackGroupId: string | null, at: number,
+  stillActive: string | null = null): Promise<string | null> {
   if (!SAFE_UID.test(uid)) return null
   const prev = await rec(db, uid)
   if (stale(prev, at)) return null
   const groupId = prev && typeof prev.groupId === 'string' && SAFE.test(prev.groupId) ? prev.groupId : fallbackGroupId
   if (!groupId || !SAFE.test(groupId)) return null
+  if (stillActive) {
+    await bindSubscription(db, uid, groupId, stillActive, at)
+    return null
+  }
   await releaseGroup(db, uid, groupId, at)
   await db.patch(`/billing/${uid}`, { groupId, tier: 'free', at })
   return groupId

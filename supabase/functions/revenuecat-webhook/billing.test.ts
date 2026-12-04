@@ -2,7 +2,7 @@
 // only, nothing recorded) the "moves on" and "expiry after moving" cases below left family A premium for ever.
 import { readFileSync } from 'fs'
 import { join } from 'path'
-import { bindSubscription, endSubscription, releaseGroup, MAX_MEMBERS_CHECKED } from './billing'
+import { activeTier, bindSubscription, endSubscription, releaseGroup, MAX_MEMBERS_CHECKED, ENTITLEMENT_ID } from './billing'
 import type { BillingDb } from './billing'
 
 type Tree = Record<string, any>
@@ -118,6 +118,37 @@ describe('endSubscription', () => {
     expect(await endSubscription(s.db, 'payer', 'gA', 250)).toBeNull()
     expect(s.tree.familyGroups.gA.subscriptionTier).toBe('premium')
   })
+})
+
+describe('task 222 A-ada-6: an EXPIRATION while the entitlement is still active', () => {
+  it('rebinds the family to the active tier instead of dropping it to free (old code: free)', async () => {
+    const s = fakeDb({ familyGroups: { gA: fam(['payer'], 'premium', 100) }, billing: { payer: { groupId: 'gA', tier: 'premium', at: 100 } } })
+    // monthly expired after a switch to yearly: the entitlement is still active on "yearly"
+    expect(await endSubscription(s.db, 'payer', 'gA', 200, 'family')).toBeNull()
+    expect(s.tree.familyGroups.gA.subscriptionTier).toBe('family')
+    expect(s.tree.billing.payer).toEqual({ groupId: 'gA', tier: 'family', at: 200 })
+  })
+  it('releases as before when RevenueCat says nothing is active', async () => {
+    const s = fakeDb({ familyGroups: { gA: fam(['payer'], 'premium', 100) }, billing: { payer: { groupId: 'gA', tier: 'premium', at: 100 } } })
+    expect(await endSubscription(s.db, 'payer', 'gA', 200, null)).toBe('gA')
+    expect(s.tree.familyGroups.gA.subscriptionTier).toBe('free')
+  })
+})
+
+describe('activeTier', () => {
+  const NOW = Date.parse('2026-12-04T12:00:00Z')
+  const doc = (e: unknown) => ({ subscriber: { entitlements: { [ENTITLEMENT_ID]: e } } })
+  it.each([
+    [doc({ expires_date: '2027-01-01T00:00:00Z', product_identifier: 'yearly' }), 'family'],
+    [doc({ expires_date: '2026-12-05T00:00:00Z', product_identifier: 'monthly' }), 'premium'],
+    [doc({ expires_date: null, product_identifier: 'lifetime' }), 'family'],
+    [doc({ expires_date: null, product_identifier: 'weird' }), 'premium'],
+    [doc({ expires_date: '2026-12-01T00:00:00Z', product_identifier: 'yearly' }), null],
+    [doc({ expires_date: 'not a date', product_identifier: 'yearly' }), null],
+    [doc({ product_identifier: 'yearly' }), null],
+    [{ subscriber: { entitlements: { other: { expires_date: null } } } }, null],
+    [{}, null], [null, null], ['x', null],
+  ])('%j → %s', (d, want) => expect(activeTier(d, NOW)).toBe(want))
 })
 
 describe('releaseGroup', () => {

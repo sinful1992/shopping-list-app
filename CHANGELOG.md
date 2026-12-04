@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Security
+- Subscriptions: an expiry or transfer only drops a family to free after RevenueCat confirms the subscription has really ended; if it is still active the family keeps (or gets) the active plan, and if RevenueCat cannot be asked the event is retried. 1.56.1 (task 222, ada A-ada-6). Tests billing.test.ts.
 - 1.56.0. The family's creator can remove a member (Settings → Family Members → remove button, with a confirm). The member loses access to every list at once and their join request is cleared; nobody else can remove members, and nobody can remove the creator (linus A10, task 222). Tests: rules removeMember (9, 3 fail on the old rules), AuthenticationModule removeMember (3), useSettings.removeMember (2), familyPermissions (4).
 - Connector client IP is Cloudflare's cf-connecting-ip (measured on staging; the old right-most X-Forwarded-For hop was a rotating load balancer, so per-IP limits never applied); without it the caller is "unknown". Temporary staging probe removed (task 222 A1). Tests rs-db clientIp, rs-mcp, as-auth AS-T14e.
 - connector-auth `/start` (the only call that stores something before sign-in) allows 10 a minute per IP (linus #16731, task 222). Test as-auth "11th /start".

@@ -1,7 +1,7 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { bearerMatches, isEventTime, isSafeKey, isSafeUid } from './guards.ts'
-import { bindSubscription, endSubscription } from './billing.ts'
+import { activeTier, bindSubscription, endSubscription } from './billing.ts'
 import type { BillingDb } from './billing.ts'
 
 // --- Firebase RTDB helpers (inlined to avoid _shared import issues) ---
@@ -114,6 +114,21 @@ const billingDb: BillingDb = {
   get: firebaseGet,
   patch: firebaseUpdate,
   setTier: (groupId, tier, at) => setFamilyTier(groupId, tier, at),
+}
+
+/**
+ * The tier `uid` still pays for according to RevenueCat right now, or null (task 222 A-ada-6). Throws when RevenueCat
+ * cannot be asked: the webhook then answers 500 and RevenueCat retries, rather than downgrading on a guess.
+ */
+async function stillActiveTier(uid: string): Promise<string | null> {
+  const key = Deno.env.get('REVENUECAT_SECRET_KEY')
+  if (!key) throw new Error('REVENUECAT_SECRET_KEY not configured')
+  const r = await fetch(`https://api.revenuecat.com/v1/subscribers/${encodeURIComponent(uid)}`, {
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(8000),
+  })
+  if (!r.ok) throw new Error(`RevenueCat subscriber read failed: ${r.status}`)
+  return activeTier(await r.json(), Date.now())
 }
 
 // --- Webhook logic ---
@@ -269,7 +284,8 @@ serve(async (req) => {
       const transferredFrom: unknown[] = Array.isArray(event.transferred_from) ? event.transferred_from.slice(0, 20) : []
       for (const fromUserId of transferredFrom) {
         if (!isSafeUid(fromUserId)) continue
-        const released = await endSubscription(billingDb, fromUserId, await lookupFamilyGroupId(fromUserId), event_timestamp_ms)
+        const released = await endSubscription(billingDb, fromUserId, await lookupFamilyGroupId(fromUserId), event_timestamp_ms,
+          await stillActiveTier(fromUserId))
         if (released) console.log(`TRANSFER: released group ${released} (from user ${fromUserId})`)
       }
 
@@ -289,10 +305,11 @@ serve(async (req) => {
     if (type === 'EXPIRATION') {
       // The family the subscription was bound to, not just the payer's current one (task 222 A9).
       const familyGroupId = isSafeUid(app_user_id)
-        ? await endSubscription(billingDb, app_user_id, await lookupFamilyGroupId(app_user_id), event_timestamp_ms)
+        ? await endSubscription(billingDb, app_user_id, await lookupFamilyGroupId(app_user_id), event_timestamp_ms,
+          await stillActiveTier(app_user_id))
         : null
       if (!familyGroupId) {
-        console.warn(`EXPIRATION: user ${app_user_id} has no familyGroupId`)
+        console.warn(`EXPIRATION: user ${app_user_id}: nothing released (no family, or the entitlement is still active)`)
       }
       return new Response('OK', { status: 200 })
     }
