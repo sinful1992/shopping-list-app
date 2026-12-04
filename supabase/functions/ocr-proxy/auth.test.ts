@@ -53,7 +53,7 @@ describe('pickIdToken', () => {
   });
 });
 
-describe('underOcrLimits (task 222 A3)', () => {
+describe('underOcrLimits', () => {
   const { underOcrLimits, OCR_LIMITS } = require('./auth');
   const counter = () => {
     const n: Record<string, number> = {};
@@ -72,7 +72,7 @@ describe('underOcrLimits (task 222 A3)', () => {
     expect(await underOcrLimits(c)).toBe(false);
   });
 
-  it('fails open when the limiter is down (null), never closed', async () => {
+  it('a null count is allowed', async () => {
     expect(await underOcrLimits(async () => null)).toBe(true);
   });
 
