@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- 1.56.9: dependencies updated to their latest patch/minor releases (task 240): @react-native-firebase/* 26.4.2 (app-check pinned to match), React Navigation 7.22/7.5.3/7.12.3, supabase-js 2.120, RevenueCat 10.16.2, screens 4.31, safe-area-context 5.11, svg 15.16, gesture-handler 2.33.1, worklets 0.13.2, image-picker 8.3, bootsplash 7.4, google-signin 16.2, clipboard 1.17, datetimepicker 9.3, get-random-values 2.1, gifted-charts 1.4.83, uuid 14.0.3; Babel 7.29.17, firebase-tools 15.38, firebase-admin 14.5.1, prettier 3.10, dotenv 3.4.12; non-breaking transitive fixes from npm audit. Held back: reanimated stays on 4.7.x (4.8 needs React Native 0.87), knip stays on 6.47 (6.48 adds new findings, 6.49+ does not run on older CPUs). Major upgrades come in their own release.
+
 ### Fixed
 - 1.56.8: tests only — review break tests for the first-load replay: an item added then removed during the load stays removed; a newer held copy (with its price) beats an older cache-answered snapshot (task 240, ada review #17447). Both fail on 1.56.5.
 - 1.56.7: an item or list that was added and then removed while a screen was still loading no longer comes back, and an item held from that time replaces an older copy from a stale first read, so its price shows (ada #17447, task 240). Tests FirebaseSyncListener.earlyAdd.linus (16; 3 new fail on 1.56.5).
