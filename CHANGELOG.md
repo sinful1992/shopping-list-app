@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- 1.56.3: item prices show in an open list without pull to refresh. Predicted prices now load as soon as both the list's family and its items are known, in either order, and again when an item name is added (debounced 300 ms; ticks, quantities and prices never reload). Before, they loaded once and were skipped when the items arrived before the list (task 240). Tests usePricePredictions (11; 7 fail on the old once-only gate).
+
 ### Security
 - Connector design notes are kept outside the repo.
 - 1.56.2: code comments and test names tidied (no behaviour change).

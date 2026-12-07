@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { InteractionManager } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import { Item, ShoppingList } from '../../../models/types';
 import ShoppingListManager from '../../../services/ShoppingListManager';
@@ -8,8 +7,6 @@ import ItemManager from '../../../services/ItemManager';
 interface ListSubscriptionCallbacks {
   /** Eager work at (re)mount — fast local DB reads needed immediately. */
   onMount: () => void;
-  /** Deferred expensive work after the navigation animation completes. */
-  onAfterInteractions: () => void;
   /** WatermelonDB list observer emissions (Firebase or local edits). */
   onList: (list: ShoppingList) => void;
   /** WatermelonDB item observer emissions (Firebase or local edits). */
@@ -21,8 +18,7 @@ interface ListSubscriptionCallbacks {
 /**
  * useListSubscriptions
  * Owns ListDetailScreen's subscription lifecycle for one listId:
- * WatermelonDB list/item observers, NetInfo connectivity, and the
- * InteractionManager deferral. Callbacks are read through a ref, so the
+ * WatermelonDB list/item observers and NetInfo connectivity. Callbacks are read through a ref, so the
  * subscriptions are torn down/re-created only when listId (or enabled)
  * changes — never because a render produced new callback identities.
  */
@@ -40,12 +36,6 @@ export function useListSubscriptions(
     let mounted = true;
 
     callbacksRef.current.onMount();
-
-    const interactionHandle = InteractionManager.runAfterInteractions(() => {
-      if (mounted) {
-        callbacksRef.current.onAfterInteractions();
-      }
-    });
 
     const unsubscribeList = ShoppingListManager.subscribeToSingleList(
       listId,
@@ -68,7 +58,6 @@ export function useListSubscriptions(
 
     return () => {
       mounted = false;
-      interactionHandle.cancel();
       unsubscribeList();
       unsubscribeItems();
       unsubscribeNetInfo();

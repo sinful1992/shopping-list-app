@@ -1,0 +1,75 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Item } from '../../../models/types';
+import PricePredictionService from '../../../services/PricePredictionService';
+import PriceHistoryService from '../../../services/PriceHistoryService';
+
+export type Predictions = { [itemName: string]: number };
+export type SmartSuggestions = Map<string, { bestStore: string; bestPrice: number; savings: number }>;
+
+/** Wait this long after the last change of names before reloading. */
+export const PREDICTION_DEBOUNCE_MS = 300;
+
+/** Sorted, de-duplicated, lower-cased item names: changes only when a name is added, removed or renamed. */
+export function itemNamesKey(items: Item[]): string {
+  const names = new Set<string>();
+  for (const item of items) {
+    if (item && typeof item.name === 'string' && item.name) names.add(item.name.toLowerCase().trim());
+  }
+  return [...names].sort().join('\u0000');
+}
+
+/**
+ * Predicted prices and store suggestions for the open list.
+ * Loads whenever the family id is known and the set of item names changes,
+ * in whatever order the list and its items arrive. Check/quantity/price
+ * edits keep the names the same, so they never start a reload.
+ */
+export function usePricePredictions(
+  familyGroupId: string | undefined | null,
+  items: Item[],
+  onLoaded?: (predictions: Predictions) => void,
+) {
+  const [predictedPrices, setPredictedPrices] = useState<Predictions>({});
+  const [smartSuggestions, setSmartSuggestions] = useState<SmartSuggestions>(() => new Map());
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const onLoadedRef = useRef(onLoaded);
+  onLoadedRef.current = onLoaded;
+  const seqRef = useRef(0);
+  const namesKey = useMemo(() => itemNamesKey(items), [items]);
+
+  const reload = useCallback(async () => {
+    const seq = ++seqRef.current;
+    if (!familyGroupId) return;
+    const current = itemsRef.current;
+    try {
+      const predictions = await PricePredictionService.getPredictionsForFamilyGroup(familyGroupId);
+      if (seq !== seqRef.current) return;
+      setPredictedPrices(predictions);
+      const names = current.filter(i => i && typeof i.name === 'string' && i.name).map(i => i.name);
+      if (names.length > 0) {
+        const suggestions = await PriceHistoryService.getSmartSuggestions(familyGroupId, names);
+        if (seq !== seqRef.current) return;
+        setSmartSuggestions(suggestions);
+      } else {
+        setSmartSuggestions(new Map());
+      }
+      onLoadedRef.current?.(predictions);
+    } catch {
+      if (seq !== seqRef.current) return;
+      setPredictedPrices({});
+      setSmartSuggestions(new Map());
+    }
+  }, [familyGroupId]);
+
+  useEffect(() => {
+    if (!familyGroupId || !namesKey) return;
+    const timer = setTimeout(() => { reload(); }, PREDICTION_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [familyGroupId, namesKey, reload]);
+
+  // Unmount: late results are dropped.
+  useEffect(() => () => { seqRef.current++; }, []);
+
+  return { predictedPrices, smartSuggestions, reload };
+}
