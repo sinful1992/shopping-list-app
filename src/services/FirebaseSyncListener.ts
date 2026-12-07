@@ -112,6 +112,8 @@ class FirebaseSyncListener {
 
     const unsubChildRemoved = onChildRemoved(listsRef, async (snapshot) => {
       const listId = snapshot.key;
+      // A list made and deleted while the initial get() ran must not come back (ada #17447).
+      if (listId) earlyAdds.delete(listId);
 
       if (listId && gen === this.generation) {
         ServerCopies.note('list', listId, null);
@@ -173,6 +175,9 @@ class FirebaseSyncListener {
     const gen = this.generation;
     let isCancelled = false;
     const initialItemIds = new Set<string>();
+    // updatedAt of each item in the initial snapshot. A cache-answered get()
+    // can hold an older copy than a held child_added (one without the price).
+    const initialUpdatedAt = new Map<string, number>();
 
     const filteredRef = query(itemsRef, orderByChild('listId'), equalTo(listId));
     let initialLoadDone = false;
@@ -184,7 +189,7 @@ class FirebaseSyncListener {
       earlyAdds.clear();
       for (const [itemId, data] of held) {
         if (isCancelled || gen !== this.generation) return;
-        if (initialItemIds.has(itemId)) continue;
+        if (initialItemIds.has(itemId) && (data.updatedAt ?? 0) <= (initialUpdatedAt.get(itemId) ?? 0)) continue;
         await this.syncItemToLocal(listId, itemId, data, gen);
       }
     };
@@ -212,6 +217,7 @@ class FirebaseSyncListener {
       snapshot.forEach(snap => {
         if (snap.key && snap.val()) {
           initialItemIds.add(snap.key);
+          initialUpdatedAt.set(snap.key, snap.val().updatedAt ?? 0);
           entries.push({ id: snap.key, data: snap.val() });
         }
       });
@@ -271,6 +277,8 @@ class FirebaseSyncListener {
     const unsubChildRemoved = onChildRemoved(filteredRef, async (snapshot) => {
       const itemId = snapshot.key;
       if (!itemId) return;
+      // An item added and removed while the initial get() ran must not come back (ada #17447).
+      earlyAdds.delete(itemId);
       try {
         const snap = await get(child(itemsRef, itemId));
         if (snap.exists() || gen !== this.generation) return;
