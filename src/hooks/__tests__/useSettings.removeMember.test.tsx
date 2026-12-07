@@ -21,6 +21,7 @@ jest.mock('../../services/NotificationManager', () => ({ __esModule: true, defau
 jest.mock('../../services/CrashReporting', () => ({ __esModule: true, default: { recordError: jest.fn() } }));
 jest.mock('../../services/FamilyMembers', () => ({
   loadFamilyMembers: jest.fn(async () => [{ uid: 'c', email: 'c@example.com' }, { uid: 'bob', email: 'bob@example.com' }]),
+  subscribeFamilyMembers: jest.fn((_g: string, cb: (m: unknown[]) => void) => { cb([{ uid: 'c', email: 'c@example.com' }, { uid: 'bob', email: 'bob@example.com' }]); return () => {}; }),
 }));
 jest.mock('../../services/ReceiptOCRService', () => ({
   __esModule: true,

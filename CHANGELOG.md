@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- 1.56.6: the family members list in Settings, and member names on Home, update live when someone joins, leaves or renames. Before, they were read once and changed only after leaving the screen and coming back (task 240). Tests FamilyMembers.subscribe.linus (11), useSettings.liveMembers.linus (5), useFamilyMemberNames.linus (3); 17 fail on the old one-time read.
 - 1.56.5: items and lists that another member adds while a list or Home is still loading now appear without leaving the screen. They used to be dropped if they arrived before the first read finished (or if that read came from a stale cache), and that took an item's price with it (task 240). Tests FirebaseSyncListener.earlyAdd.linus (12; 5 fail on the old listener).
 - 1.56.4: predicted prices are no longer stuck empty for 30 minutes when the list opened before any completed trip had synced (or a read failed): an empty answer is not cached (task 240). Tests PricePredictionService.ada (4; 3 fail on the old cache).
 - 1.56.3: item prices show in an open list without pull to refresh. Predicted prices now load as soon as both the list's family and its items are known, in either order, and again when an item name is added (debounced 300 ms; ticks, quantities and prices never reload). Before, they loaded once and were skipped when the items arrived before the list (task 240). Tests usePricePredictions (11; 7 fail on the old once-only gate).
