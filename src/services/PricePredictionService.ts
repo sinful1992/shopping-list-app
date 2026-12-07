@@ -55,6 +55,12 @@ class PricePredictionService {
     // Calculate fresh predictions
     const predictions = await this.calculatePredictions(familyGroupId);
 
+    // Nothing to predict yet (no completed trip synced, or a read error):
+    // don't keep the empty answer for 30 minutes — ask again next time.
+    if (Object.keys(predictions).length === 0) {
+      return predictions;
+    }
+
     // Update both caches
     this.predictionCache.set(familyGroupId, predictions);
     const timestamp = Date.now();
