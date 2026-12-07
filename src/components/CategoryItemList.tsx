@@ -1,4 +1,4 @@
-import React, { memo, useMemo } from 'react';
+import React, { memo, useCallback, useMemo } from 'react';
 import {
   NestedReorderableList,
   useReorderableDrag,
@@ -6,6 +6,7 @@ import {
   ReorderableListReorderEvent,
 } from 'react-native-reorderable-list';
 import { Gesture } from 'react-native-gesture-handler';
+import { useSharedValue } from 'react-native-reanimated';
 import AnimatedItemCard from './AnimatedItemCard';
 import { Item } from '../models/types';
 
@@ -20,6 +21,37 @@ const DraggableItemRow: React.FC<DraggableItemRowProps> = ({ isListLocked, child
   const drag = useReorderableDrag();
   return <>{children(!isListLocked ? drag : undefined)}</>;
 };
+
+/**
+ * The row's long press (TouchableOpacity delayLongPress) starts the drag; the pan only
+ * moves it. The pan activates by hand, on the first finger move after the drag started,
+ * instead of on its own 250 ms timer: an active pan cancels the touchable, so when the
+ * two timers raced the pan usually won and the row never lifted.
+ */
+export function useDragAfterLongPressPan() {
+  const dragStarted = useSharedValue(false);
+  const panGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .manualActivation(true)
+        .onTouchesMove((_e, manager) => {
+          'worklet';
+          if (dragStarted.value) {
+            manager.activate();
+          }
+        }),
+    [dragStarted],
+  );
+  const onDragStart = useCallback(() => {
+    'worklet';
+    dragStarted.value = true;
+  }, [dragStarted]);
+  const onDragEnd = useCallback(() => {
+    'worklet';
+    dragStarted.value = false;
+  }, [dragStarted]);
+  return { panGesture, onDragStart, onDragEnd };
+}
 
 interface CategoryItemListProps {
   catItems: Item[];
@@ -50,10 +82,12 @@ const CategoryItemList = memo(({
   onIncrement,
   onDecrement,
 }: CategoryItemListProps) => {
-  const panGesture = useMemo(() => Gesture.Pan().activateAfterLongPress(250), []);
+  const { panGesture, onDragStart, onDragEnd } = useDragAfterLongPressPan();
   return (
     <NestedReorderableList
       panGesture={panGesture}
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
       data={catItems}
       keyExtractor={(item: Item) => item.id}
       onReorder={({ from, to }: ReorderableListReorderEvent) => onReorder(reorderItems(catItems, from, to))}
