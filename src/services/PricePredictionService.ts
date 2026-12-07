@@ -72,6 +72,17 @@ class PricePredictionService {
     return predictions;
   }
 
+  /** Forget the cached predictions of a family (memory and saved copy), e.g. on pull to refresh. */
+  async invalidate(familyGroupId: string): Promise<void> {
+    this.predictionCache.delete(familyGroupId);
+    this.cacheTimestamps.delete(familyGroupId);
+    try {
+      await AsyncStorage.removeItem(this.STORAGE_KEY_PREFIX + familyGroupId);
+    } catch {
+      // The memory copy is gone; a stale saved copy only lasts until its TTL.
+    }
+  }
+
   /**
    * Calculate price predictions from historical data
    * Optimized to minimize database queries

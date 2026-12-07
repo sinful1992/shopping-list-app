@@ -38,12 +38,14 @@ export function usePricePredictions(
   const seqRef = useRef(0);
   const namesKey = useMemo(() => itemNamesKey(items), [items]);
 
-  const reload = useCallback(async () => {
+  /** fresh: skip the 30-minute cache (pull to refresh). */
+  const reload = useCallback(async (fresh = false) => {
     const seq = ++seqRef.current;
     if (!familyGroupId) return;
     const current = itemsRef.current;
     let predictions: Predictions;
     try {
+      if (fresh) await PricePredictionService.invalidate(familyGroupId);
       predictions = await PricePredictionService.getPredictionsForFamilyGroup(familyGroupId);
     } catch {
       predictions = {};

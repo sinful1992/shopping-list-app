@@ -7,7 +7,7 @@ import { Item } from '../../../../models/types';
 
 jest.mock('../../../../services/PricePredictionService', () => ({
   __esModule: true,
-  default: { getPredictionsForFamilyGroup: jest.fn() },
+  default: { getPredictionsForFamilyGroup: jest.fn(), invalidate: jest.fn() },
 }));
 jest.mock('../../../../services/PriceHistoryService', () => ({
   __esModule: true,
@@ -15,6 +15,7 @@ jest.mock('../../../../services/PriceHistoryService', () => ({
 }));
 
 const predictMock = PricePredictionService.getPredictionsForFamilyGroup as jest.Mock;
+const invalidateMock = PricePredictionService.invalidate as jest.Mock;
 const suggestMock = PriceHistoryService.getSmartSuggestions as jest.Mock;
 
 type HookResult = ReturnType<typeof usePricePredictions>;
@@ -50,6 +51,7 @@ describe('usePricePredictions', () => {
     jest.useFakeTimers();
     predictMock.mockReset().mockResolvedValue({ milk: 1.25, bread: 0.9 });
     suggestMock.mockReset().mockResolvedValue(new Map());
+    invalidateMock.mockReset().mockResolvedValue(undefined);
   });
   afterEach(() => jest.useRealTimers());
 
@@ -147,6 +149,18 @@ describe('usePricePredictions', () => {
     render({ fgid: 'fg1', items: [item('a', 'Milk')], onLoaded });
     await settle();
     expect(onLoaded).toHaveBeenCalledWith({ milk: 1.25, bread: 0.9 });
+  });
+
+  it('reload(true) clears the cache first (pull to refresh sees a trip finished on another phone)', async () => {
+    const h = render({ fgid: 'fg1', items: [item('a', 'Milk')] });
+    await settle();
+    expect(invalidateMock).not.toHaveBeenCalled();
+    const order: string[] = [];
+    invalidateMock.mockImplementationOnce(async () => { order.push('invalidate'); });
+    predictMock.mockImplementationOnce(async () => { order.push('predict'); return { milk: 2 }; });
+    await act(async () => { await h.result.current.reload(true); });
+    expect(order).toEqual(['invalidate', 'predict']);
+    expect(h.result.current.predictedPrices.milk).toBe(2);
   });
 
   it('reload() works on demand (pull to refresh)', async () => {

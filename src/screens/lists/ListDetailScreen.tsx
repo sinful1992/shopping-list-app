@@ -300,7 +300,7 @@ const ListDetailScreen = () => {
   const onRefresh = async () => {
     setRefreshing(true);
     await loadListMetadata();
-    await reloadPredictions();
+    await reloadPredictions(true);
     setRefreshing(false);
   };
 

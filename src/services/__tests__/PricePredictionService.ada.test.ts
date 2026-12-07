@@ -9,6 +9,7 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
   default: {
     getItem: jest.fn(async (k: string) => mockStore.get(k) ?? null),
     setItem: jest.fn(async (k: string, v: string) => { mockStore.set(k, v); }),
+    removeItem: jest.fn(async (k: string) => { mockStore.delete(k); }),
   },
 }));
 const mockGetAllLists = jest.fn();
@@ -62,5 +63,26 @@ it('a non-empty answer is still cached (one calculation per 30 min)', async () =
   await svc.getPredictionsForFamilyGroup('fam');
   await svc.getPredictionsForFamilyGroup('fam');
   expect(mockGetAllLists).toHaveBeenCalledTimes(1);
+});
+it('invalidate drops the memory and saved copy: the next call recalculates', async () => {
+  mockGetAllLists.mockResolvedValue([{ id: 'l1', status: 'completed' }]);
+  mockGetItemsForLists.mockResolvedValueOnce([{ name: 'Milk', price: 1 }]);
+  await svc.getPredictionsForFamilyGroup('fam');
+  await flush();
+  expect(mockStore.size).toBe(1);
+  await svc.invalidate('fam');
+  expect(mockStore.size).toBe(0);
+  mockGetItemsForLists.mockResolvedValueOnce([{ name: 'Milk', price: 3 }]);
+  expect(await svc.getPredictionsForFamilyGroup('fam')).toEqual({ milk: 3 });
+});
+
+it('invalidate of one family leaves another cached', async () => {
+  mockGetAllLists.mockResolvedValue([{ id: 'l1', status: 'completed' }]);
+  mockGetItemsForLists.mockResolvedValue([{ name: 'Milk', price: 1 }]);
+  await svc.getPredictionsForFamilyGroup('a');
+  await svc.getPredictionsForFamilyGroup('b');
+  await svc.invalidate('a');
+  await svc.getPredictionsForFamilyGroup('b');
+  expect(mockGetAllLists).toHaveBeenCalledTimes(2);
 });
 export {};
