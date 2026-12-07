@@ -23,7 +23,7 @@ jest.mock('../PricePredictionService', () => ({ __esModule: true, default: {} })
 const fetchItems = FirebaseSyncListener.fetchItemsOnceForHistory as jest.Mock;
 
 const GROUP = 'group-1';
-const KEY = `@analytics_item_backfill_v1_${GROUP}`;
+const KEY = `@analytics_item_backfill_v2_${GROUP}`;
 
 const makeItem = (listId: string): Item => ({
   id: `item-${listId}`,
@@ -91,6 +91,17 @@ describe('analytics item backfill', () => {
     await backfillMissingItems(GROUP, ['list-a']);
 
     expect(persistedAttempts()).toEqual(new Set(['list-a']));
+  });
+
+  it('does not record a list that came back with items (task 241, ada #17540)', async () => {
+    // Its items are now local, so the caller's zero-items test skips it. If a
+    // sign-out wipes them, it must be fetched again, not skipped forever.
+    fetchItems.mockResolvedValue([makeItem('list-a')]);
+
+    await backfillMissingItems(GROUP, ['list-a']);
+
+    expect(persistedAttempts()).toEqual(new Set());
+    expect(await backfillMissingItems(GROUP, ['list-a'])).toHaveLength(1);
   });
 
   it('does not record a list whose fetch failed', async () => {

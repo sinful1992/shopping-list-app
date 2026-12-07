@@ -3,6 +3,7 @@ import FirebaseSyncListener from './FirebaseSyncListener';
 import CrashReporting from './CrashReporting';
 import LocalStorageManager from './LocalStorageManager';
 import PricePredictionService from './PricePredictionService';
+import { onLocalSessionCleared } from './sessionReset';
 import { Item } from '../models/types';
 
 /**
@@ -25,7 +26,13 @@ import { Item } from '../models/types';
  * by the zero-items test from then on regardless of the persisted set.
  */
 
-const ATTEMPTED_KEY = (familyGroupId: string) => `@analytics_item_backfill_v1_${familyGroupId}`;
+const ATTEMPTED_PREFIX = '@analytics_item_backfill_';
+/**
+ * v2 records only lists whose fetch came back empty. v1 also recorded lists
+ * that came back with items, so after a sign-out wiped the items they were
+ * skipped forever (ada #17540); v1 sets are ignored and removed on sign-out.
+ */
+const ATTEMPTED_KEY = (familyGroupId: string) => `${ATTEMPTED_PREFIX}v2_${familyGroupId}`;
 
 /** One run's ceiling on RTDB queries. A year of history converges over a few loads. */
 const MAX_LISTS_PER_RUN = 40;
@@ -89,10 +96,15 @@ export async function backfillMissingItems(
 
     results.forEach((result, index) => {
       if (result.status !== 'fulfilled') return;
-      // Only a resolved fetch counts as attempted. A rejection is offline or a
-      // permission blip — marking it would blank the item half permanently.
-      attempted.add(chunk[index]);
-      anyAttemptRecorded = true;
+      // Only a fetch that resolved empty is recorded. A rejection is offline or
+      // a permission blip — marking it would blank the item half permanently.
+      // A list that came back with items now has local items, so the caller's
+      // zero-items test skips it; and if those items are wiped (sign-out), it
+      // must be fetched again rather than skipped.
+      if (result.value.length === 0) {
+        attempted.add(chunk[index]);
+        anyAttemptRecorded = true;
+      }
       fetched.push(...result.value);
     });
   }
@@ -177,3 +189,21 @@ export function ensureCompletedItemsBackfilled(familyGroupId: string): Promise<{
   predictionRuns.set(familyGroupId, run);
   return run;
 }
+
+/**
+ * Sign-out wipes every local list and item: forget which lists were fetched
+ * and which runs finished, so the next sign-in (any account, same app session
+ * or not) backfills from scratch. Never throws: sign-out must not fail on it.
+ */
+export async function resetItemBackfillState(): Promise<void> {
+  attemptedCache.clear();
+  predictionRuns.clear();
+  try {
+    const keys = (await AsyncStorage.getAllKeys()).filter(k => k.startsWith(ATTEMPTED_PREFIX));
+    if (keys.length > 0) await AsyncStorage.removeMany(keys);
+  } catch (e) {
+    CrashReporting.recordError(e as Error, 'analyticsItemBackfill resetItemBackfillState');
+  }
+}
+
+onLocalSessionCleared(resetItemBackfillState);

@@ -14,6 +14,7 @@ import {
   ensureCompletedItemsBackfilled,
   _resetAttemptedCache,
   _resetPredictionRuns,
+  resetItemBackfillState,
 } from '../analyticsItemBackfill';
 import { Item } from '../../models/types';
 
@@ -92,6 +93,7 @@ describe('ensureCompletedItemsBackfilled (fresh sign-in predictions)', () => {
 
   it('after a restart, trips fetched before are not asked again', async () => {
     await ensureCompletedItemsBackfilled(G);
+    getItems.mockResolvedValue([item('trip-1'), item('trip-2')]); // upserted by the fetch
     restartApp();
     fetchItems.mockClear();
     const r = await ensureCompletedItemsBackfilled(G);
@@ -122,10 +124,20 @@ describe('ensureCompletedItemsBackfilled (fresh sign-in predictions)', () => {
       return [item(id)];
     });
     expect(await ensureCompletedItemsBackfilled(G)).toEqual({ fetched: 1 });
+    getItems.mockResolvedValue([item('trip-1')]); // upserted by the fetch
     restartApp();
     fetchItems.mockReset().mockImplementation(async (_g: string, id: string) => [item(id)]);
     await ensureCompletedItemsBackfilled(G);
     expect(fetchItems.mock.calls.map(c => c[1])).toEqual(['trip-2']);
+  });
+
+  it('a trip that resolved empty is not asked again after a restart', async () => {
+    fetchItems.mockResolvedValue([]);
+    await ensureCompletedItemsBackfilled(G);
+    restartApp();
+    fetchItems.mockClear();
+    await ensureCompletedItemsBackfilled(G);
+    expect(fetchItems).not.toHaveBeenCalled();
   });
 
   it('a trip that really has no items does not invalidate predictions', async () => {
@@ -162,5 +174,58 @@ describe('ensureCompletedItemsBackfilled (fresh sign-in predictions)', () => {
     expect(fetchItems.mock.calls[0][1]).toBe('trip-0');
     // Only the newest 200 are even considered for the local items query.
     expect(getItems.mock.calls[0][0]).toHaveLength(200);
+  });
+});
+
+describe('sign-out (ada #17540)', () => {
+  const AS = AsyncStorage as unknown as { getAllKeys: jest.Mock; removeMany: jest.Mock };
+  beforeEach(() => {
+    AS.getAllKeys = jest.fn(async () => [...store.keys()]);
+    AS.removeMany = jest.fn(async (keys: string[]) => { keys.forEach(k => store.delete(k)); });
+  });
+
+  it('reset lets the same app session backfill again after sign-out wiped the items', async () => {
+    fetchItems.mockResolvedValueOnce([]); // one trip resolved empty → recorded
+    await ensureCompletedItemsBackfilled(G);
+    await resetItemBackfillState();
+    fetchItems.mockReset().mockImplementation(async (_g: string, id: string) => [item(id)]);
+    expect(await ensureCompletedItemsBackfilled(G)).toEqual({ fetched: 2 });
+  });
+
+  it('reset removes v1 and v2 attempted keys and nothing else', async () => {
+    store.set('@analytics_item_backfill_v1_fam-1', '["trip-1"]');
+    store.set('@analytics_item_backfill_v2_fam-1', '["trip-2"]');
+    store.set('@other_key', 'keep');
+    await resetItemBackfillState();
+    expect([...store.keys()]).toEqual(['@other_key']);
+  });
+
+  it('a v1 attempted set (which also held trips with items) is ignored', async () => {
+    store.set('@analytics_item_backfill_v1_fam-1', '["trip-1","trip-2"]');
+    expect(await ensureCompletedItemsBackfilled(G)).toEqual({ fetched: 2 });
+  });
+
+  it('without a reset, a trip whose items were wiped is fetched again on the next app start', async () => {
+    await ensureCompletedItemsBackfilled(G);
+    restartApp();
+    fetchItems.mockClear();
+    expect(await ensureCompletedItemsBackfilled(G)).toEqual({ fetched: 2 });
+  });
+
+  it('reset never throws when storage fails', async () => {
+    AS.getAllKeys = jest.fn(async () => { throw new Error('io'); });
+    await expect(resetItemBackfillState()).resolves.toBeUndefined();
+    expect(recordError).toHaveBeenCalled();
+  });
+});
+
+describe('registered as a sign-out reset', () => {
+  it('runLocalSessionResets clears the finished run so the next sign-in backfills again', async () => {
+    const { runLocalSessionResets } = jest.requireActual('../sessionReset');
+    (AsyncStorage as unknown as { getAllKeys: jest.Mock }).getAllKeys = jest.fn(async () => []);
+    await ensureCompletedItemsBackfilled(G);
+    await runLocalSessionResets();
+    fetchItems.mockClear();
+    expect(await ensureCompletedItemsBackfilled(G)).toEqual({ fetched: 2 });
   });
 });

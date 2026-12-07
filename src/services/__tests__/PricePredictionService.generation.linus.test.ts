@@ -90,3 +90,47 @@ describe('calculation started after an invalidate', () => {
     expect(mockGetItemsForLists).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('clearAll on sign-out (task 241, ada #17540)', () => {
+  beforeEach(() => {
+    const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+    AsyncStorage.getAllKeys = jest.fn(async () => [...mockStore.keys()]);
+    AsyncStorage.removeMany = jest.fn(async (keys: string[]) => { keys.forEach(k => mockStore.delete(k)); });
+  });
+
+  it('drops memory and saved predictions of every family, keeps other keys', async () => {
+    mockGetItemsForLists.mockResolvedValue([{ name: 'Milk', price: 1 }]);
+    await svc.getPredictionsForFamilyGroup('fam');
+    await svc.getPredictionsForFamilyGroup('other');
+    mockStore.set('@unrelated', 'x');
+    await svc.clearAll();
+    expect([...mockStore.keys()]).toEqual(['@unrelated']);
+    mockGetItemsForLists.mockResolvedValue([{ name: 'Milk', price: 5 }]);
+    expect(await svc.getPredictionsForFamilyGroup('fam')).toEqual({ milk: 5 });
+  });
+
+  it('a calculation in flight at sign-out does not cache the old account\'s answer', async () => {
+    const old = deferred<unknown[]>();
+    mockGetItemsForLists.mockReturnValueOnce(old.promise);
+    const first = svc.getPredictionsForFamilyGroup('fam');
+    await Promise.resolve();
+    await svc.clearAll();
+    old.resolve([{ name: 'Milk', price: 1 }]);
+    await first;
+    expect(mockStore.has(KEY)).toBe(false);
+  });
+
+  it('never throws when storage fails', async () => {
+    const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+    AsyncStorage.getAllKeys = jest.fn(async () => { throw new Error('io'); });
+    await expect(svc.clearAll()).resolves.toBeUndefined();
+  });
+
+  it('is registered as a sign-out reset', async () => {
+    mockGetItemsForLists.mockResolvedValue([{ name: 'Milk', price: 1 }]);
+    await svc.getPredictionsForFamilyGroup('fam');
+    const { runLocalSessionResets } = require('../sessionReset');
+    await runLocalSessionResets();
+    expect(mockStore.has(KEY)).toBe(false);
+  });
+});
