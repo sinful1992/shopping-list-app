@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
-- Build only (no app change): the Android CI build installs with `npm ci` on Node 22, so the APK uses exactly the tested package-lock.json; server functions get firebase-admin 14.5.1 and @types/node 22.20.7 (not deployed) (task 241).
+- Build only (no app change): the Android CI build installs with `npm ci` on Node 22, so the APK uses exactly the tested package-lock.json; on a Gradle 9 wrapper (React Native 0.88) it also writes the AGP 9 opt-outs android.builtInKotlin=false and android.newDsl=false; server functions get firebase-admin 14.5.1 and @types/node 22.20.7 (not deployed) (task 241).
 - 1.56.9: dependencies updated to their latest patch/minor releases (task 240): @react-native-firebase/* 26.4.2 (app-check pinned to match), React Navigation 7.22/7.5.3/7.12.3, supabase-js 2.120, RevenueCat 10.16.2, screens 4.31, safe-area-context 5.11, svg 15.16, gesture-handler 2.33.1, worklets 0.13.2, image-picker 8.3, bootsplash 7.4, google-signin 16.2, clipboard 1.17, datetimepicker 9.3, get-random-values 2.1, gifted-charts 1.4.83, uuid 14.0.3; Babel 7.29.17, firebase-tools 15.38, firebase-admin 14.5.1, prettier 3.10, dotenv 3.4.12; non-breaking transitive fixes from npm audit. Held back: reanimated stays on 4.7.x (4.8 needs React Native 0.87), knip stays on 6.47 (6.48 adds new findings, 6.49+ does not run on older CPUs). Major upgrades come in their own release.
 
 ### Fixed

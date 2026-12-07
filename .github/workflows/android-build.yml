@@ -108,6 +108,14 @@ jobs:
           echo "" >> android/gradle.properties
           echo "# Increased heap for CI build to handle R8 code shrinking" >> android/gradle.properties
           echo "org.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m -XX:+UseParallelGC -XX:+HeapDumpOnOutOfMemoryError" >> android/gradle.properties
+          # AGP 9 (RN 0.88, Gradle 9.x wrapper): keep libraries that apply
+          # org.jetbrains.kotlin.android building. gradle.properties is not in
+          # git, so the opt-outs come from here; written only on a Gradle 9
+          # wrapper so AGP 8 builds never see flags they do not know.
+          if grep -q 'gradle-9\.' android/gradle/wrapper/gradle-wrapper.properties; then
+            echo "android.builtInKotlin=false" >> android/gradle.properties
+            echo "android.newDsl=false" >> android/gradle.properties
+          fi
 
       - name: Add keystore properties to gradle.properties
         if: github.event_name != 'pull_request'
