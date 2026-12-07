@@ -55,11 +55,26 @@ class FirebaseSyncListener {
     const listsRef = ref(db, `familyGroups/${familyGroupId}/lists`);
     const initialIds = new Set<string>();
     let initialLoadDone = false;
+    // child_added that came while the initial get() ran (task 240). Dropping
+    // them lost a list another member made in that window, or one a
+    // cache-answered get() did not have, until the screen was opened again.
+    const earlyAdds = new Map<string, FirebaseListPayload>();
+    const flushEarlyAdds = async () => {
+      const held = [...earlyAdds];
+      earlyAdds.clear();
+      for (const [listId, data] of held) {
+        if (initialIds.has(listId) || gen !== this.generation) continue;
+        await this.syncListToLocal(listId, data, familyGroupId, gen);
+      }
+    };
 
-    // child_added: no-op during initial load, handles new records after
+    // child_added: held during initial load, handles new records after
     const unsubChildAdded = onChildAdded(listsRef, async (snapshot) => {
       if (!snapshot.key || !snapshot.val()) return;
-      if (!initialLoadDone) return;
+      if (!initialLoadDone) {
+        earlyAdds.set(snapshot.key, snapshot.val());
+        return;
+      }
       if (initialIds.has(snapshot.key)) return;
       await this.syncListToLocal(snapshot.key, snapshot.val(), familyGroupId, gen);
     });
@@ -83,13 +98,14 @@ class FirebaseSyncListener {
     }).catch(err => {
       initialLoadDone = true;
       CrashReporting.recordError(err as Error, 'FirebaseSyncListener lists initial load');
-    });
+    }).then(flushEarlyAdds);
 
     const unsubChildChanged = onChildChanged(listsRef, async (snapshot) => {
       const listId = snapshot.key;
       const listData = snapshot.val();
 
       if (listId && listData) {
+        if (!initialLoadDone && earlyAdds.has(listId)) earlyAdds.set(listId, listData);
         await this.syncListToLocal(listId, listData, familyGroupId, gen);
       }
     });
@@ -160,11 +176,26 @@ class FirebaseSyncListener {
 
     const filteredRef = query(itemsRef, orderByChild('listId'), equalTo(listId));
     let initialLoadDone = false;
+    // child_added that came while the initial get() ran (task 240): another
+    // member's new item, with its price, was lost until the list was reopened.
+    const earlyAdds = new Map<string, FirebaseItemPayload>();
+    const flushEarlyAdds = async () => {
+      const held = [...earlyAdds];
+      earlyAdds.clear();
+      for (const [itemId, data] of held) {
+        if (isCancelled || gen !== this.generation) return;
+        if (initialItemIds.has(itemId)) continue;
+        await this.syncItemToLocal(listId, itemId, data, gen);
+      }
+    };
 
-    // child_added: no-op during initial load, handles new records after
+    // child_added: held during initial load, handles new records after
     const unsubChildAdded = onChildAdded(filteredRef, async (snap) => {
       if (!snap.key) return;
-      if (!initialLoadDone) return;
+      if (!initialLoadDone) {
+        if (snap.val()) earlyAdds.set(snap.key, snap.val());
+        return;
+      }
       if (initialItemIds.has(snap.key)) return;
       await this.syncItemToLocal(listId, snap.key, snap.val(), gen);
     });
@@ -213,7 +244,7 @@ class FirebaseSyncListener {
         }
       }
       const missing = new Set(localItems
-        .filter(i => i.syncStatus === 'synced' && syncedBeforeLoad.has(i.id) && !initialItemIds.has(i.id))
+        .filter(i => i.syncStatus === 'synced' && syncedBeforeLoad.has(i.id) && !initialItemIds.has(i.id) && !earlyAdds.has(i.id))
         .map(i => i.id));
       if (missing.size > 0) {
         // Re-read: an item ticked while the upsert ran is pending now and stays
@@ -226,12 +257,13 @@ class FirebaseSyncListener {
     }).catch(err => {
       initialLoadDone = true;
       CrashReporting.recordError(err as Error, 'FirebaseSyncListener items initial load');
-    });
+    }).then(flushEarlyAdds);
 
     const unsubChildChanged = onChildChanged(filteredRef, async (snapshot) => {
       const itemId = snapshot.key;
       const itemData = snapshot.val();
       if (itemId && itemData) {
+        if (!initialLoadDone && earlyAdds.has(itemId)) earlyAdds.set(itemId, itemData);
         await this.syncItemToLocal(listId, itemId, itemData, gen);
       }
     });
