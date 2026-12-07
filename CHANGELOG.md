@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Tests
+- 1.56.17: tests only — drag-to-reorder wiring of a category list pinned for the React Native 0.88 / gesture-handler 3 upgrade: 250 ms long-press drag, one gesture object across re-renders, the order passed up comes from the library's own reorderItems (up, down, first, last, same place), fields kept, no drag on a locked list (task 241). CategoryItemList.reorder.linus (10), passes on 1.56.11 and 1.56.16.
+
 ### Changed
 - 1.56.16: native library majors, tier 2 (task 241): React Native 0.86.3 → 0.88.2 with React 19.3.0, gesture-handler 2 → 3.5, Reanimated 4.8.1 + worklets 0.14.1, RevenueCat (purchases + purchases-ui) 10 → 12.1, reorderable-list 0.18.3. Android: Gradle 9.4.1, Android Gradle plugin 9 (from React Native), compileSdk/build tools 37, R8 uses proguard-android-optimize. RN 0.88 removed InteractionManager: the receipt and hoisted-fields backfills now wait for requestIdleCallback (5 s ceiling). Babel runs class-properties after the decorators again (RN 0.88's preset keeps class syntax, which broke the database models). Edge-to-edge stays off.
 - 1.56.13: @react-native-firebase/app-check pinned exactly at 27.2.0 again (was a caret in 1.56.12; linus #17492).
