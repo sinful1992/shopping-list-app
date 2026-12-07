@@ -42,24 +42,28 @@ export function usePricePredictions(
     const seq = ++seqRef.current;
     if (!familyGroupId) return;
     const current = itemsRef.current;
+    let predictions: Predictions;
     try {
-      const predictions = await PricePredictionService.getPredictionsForFamilyGroup(familyGroupId);
-      if (seq !== seqRef.current) return;
-      setPredictedPrices(predictions);
-      const names = current.filter(i => i && typeof i.name === 'string' && i.name).map(i => i.name);
-      if (names.length > 0) {
-        const suggestions = await PriceHistoryService.getSmartSuggestions(familyGroupId, names);
-        if (seq !== seqRef.current) return;
-        setSmartSuggestions(suggestions);
-      } else {
-        setSmartSuggestions(new Map());
-      }
-      onLoadedRef.current?.(predictions);
+      predictions = await PricePredictionService.getPredictionsForFamilyGroup(familyGroupId);
     } catch {
-      if (seq !== seqRef.current) return;
-      setPredictedPrices({});
-      setSmartSuggestions(new Map());
+      predictions = {};
     }
+    if (seq !== seqRef.current) return;
+    setPredictedPrices(predictions);
+    onLoadedRef.current?.(predictions);
+
+    // Suggestions are a separate read: when it fails, the prices stay.
+    const names = current.filter(i => i && typeof i.name === 'string' && i.name).map(i => i.name);
+    let suggestions: SmartSuggestions = new Map();
+    if (names.length > 0) {
+      try {
+        suggestions = await PriceHistoryService.getSmartSuggestions(familyGroupId, names);
+      } catch {
+        suggestions = new Map();
+      }
+    }
+    if (seq !== seqRef.current) return;
+    setSmartSuggestions(suggestions);
   }, [familyGroupId]);
 
   useEffect(() => {

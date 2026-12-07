@@ -134,6 +134,14 @@ describe('usePricePredictions', () => {
     expect(h.result.current.smartSuggestions.size).toBe(0);
   });
 
+  it('a failed suggestions read keeps the predicted prices (linus #17452)', async () => {
+    suggestMock.mockRejectedValueOnce(new Error('history'));
+    const h = render({ fgid: 'fg1', items: [item('a', 'Milk')] });
+    await settle();
+    expect(h.result.current.predictedPrices.milk).toBe(1.25);
+    expect(h.result.current.smartSuggestions.size).toBe(0);
+  });
+
   it('hands fresh predictions to onLoaded (stats recompute)', async () => {
     const onLoaded = jest.fn();
     render({ fgid: 'fg1', items: [item('a', 'Milk')], onLoaded });
