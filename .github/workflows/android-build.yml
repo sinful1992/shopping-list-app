@@ -46,10 +46,13 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          # RN 0.88 needs Node >= 22.13.
+          node-version: '22'
 
+      # npm ci installs exactly the tested package-lock.json; npm install could
+      # resolve newer caret versions than CI verify and the reviewers saw.
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Install Firebase CLI
         run: npm install -g firebase-tools
