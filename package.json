@@ -1,6 +1,6 @@
 {
   "name": "FamilyShoppingList",
-  "version": "1.56.19",
+  "version": "1.56.20",
   "private": true,
   "license": "UNLICENSED",
   "author": "sinful1992",
@@ -96,7 +96,7 @@
     "typescript": "^6.0.3"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.13"
   },
   "overrides": {
     "fast-xml-parser": ">=5.3.8",
