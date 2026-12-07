@@ -31,7 +31,7 @@ export function useShoppingLists(familyGroupId: string | null, user: User | null
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const creatingRef = useRef(false);
-  const appStateRef = useRef<AppStateStatus>(AppState.currentState);
+  const appStateRef = useRef<AppStateStatus | string | null | undefined>(AppState.currentState);
   const pendingListsRef = useRef<Map<string, PendingListEntry>>(new Map());
   const lastFamilyGroupIdRef = useRef<string | null>(null);
 
@@ -112,7 +112,7 @@ export function useShoppingLists(familyGroupId: string | null, user: User | null
         backgroundedAt = Date.now();
       }
       if (
-        appStateRef.current.match(/inactive|background/) &&
+        appStateRef.current?.match(/inactive|background/) &&
         nextAppState === 'active'
       ) {
         const awayMs = backgroundedAt === null ? 0 : Date.now() - backgroundedAt;

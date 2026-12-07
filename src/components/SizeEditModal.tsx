@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   StyleSheet,
 } from 'react-native';
+import type { TextInputInstance } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
 import { Item } from '../models/types';
 import CategoryService from '../services/CategoryService';
@@ -40,7 +41,7 @@ const SizeEditModal: React.FC<SizeEditModalProps> = ({ visible, item, onClose, o
   const [combinedInput, setCombinedInput] = useState('');
   const [measurementUnit, setMeasurementUnit] = useState<string | null>(null);
   const [measurementValueText, setMeasurementValueText] = useState('');
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<TextInputInstance>(null);
   const originalUnitRef = useRef<string | null>(null);
 
   useEffect(() => {

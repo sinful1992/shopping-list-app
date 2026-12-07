@@ -11,6 +11,7 @@ import {
   type ViewStyle,
   type TextStyle,
 } from 'react-native';
+import type { ScrollViewInstance } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useAlert } from '../../contexts/AlertContext';
 import { LineChart, BarChart, PieChart } from 'react-native-gifted-charts';
@@ -88,7 +89,7 @@ const AnalyticsScreen = () => {
   // The summary and the period filter scroll with the content now, so
   // switching tabs while scrolled down would drop you into the middle of the
   // new tab with both of them off screen. Every tab starts at the top.
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const selectTab = useCallback((tab: Tab) => {
     setActiveTab(tab);
     setOpenedTabs(prev => (prev.includes(tab) ? prev : [...prev, tab]));

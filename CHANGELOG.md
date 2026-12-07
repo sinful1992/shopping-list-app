@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+- 1.56.16: native library majors, tier 2 (task 241): React Native 0.86.3 → 0.88.2 with React 19.3.0, gesture-handler 2 → 3.5, Reanimated 4.8.1 + worklets 0.14.1, RevenueCat (purchases + purchases-ui) 10 → 12.1, reorderable-list 0.18.3. Android: Gradle 9.4.1, Android Gradle plugin 9 (from React Native), compileSdk/build tools 37, R8 uses proguard-android-optimize. RN 0.88 removed InteractionManager: the receipt and hoisted-fields backfills now wait for requestIdleCallback (5 s ceiling). Babel runs class-properties after the decorators again (RN 0.88's preset keeps class syntax, which broke the database models). Edge-to-edge stays off.
 - 1.56.13: @react-native-firebase/app-check pinned exactly at 27.2.0 again (was a caret in 1.56.12; linus #17492).
 - 1.56.12: native library majors, tier 1 (task 240): @react-native-firebase 26 → 27.2 (Firebase BoM 35, JS SDK 13), google-mobile-ads 16 → 17.5, keychain 10 → 11, google-signin 16 → 17. Kotlin Gradle plugin 2.2.20 → 2.4.0 (Firebase 27 ships Kotlin 2.4 metadata) and KSP pinned 2.3.15 for async-storage's Room. Local debug build OK; tsc clean.
 

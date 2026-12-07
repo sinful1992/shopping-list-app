@@ -5,7 +5,7 @@ import {
   reorderItems,
   ReorderableListReorderEvent,
 } from 'react-native-reorderable-list';
-import { Gesture } from 'react-native-gesture-handler';
+import { Gesture, type PanGesture } from 'react-native-gesture-handler';
 import AnimatedItemCard from './AnimatedItemCard';
 import { Item } from '../models/types';
 
@@ -50,7 +50,10 @@ const CategoryItemList = memo(({
   onIncrement,
   onDecrement,
 }: CategoryItemListProps) => {
-  const panGesture = useMemo(() => Gesture.Pan().activateAfterLongPress(250), []);
+  // reorderable-list 0.18 types panGesture as gesture-handler 3's PanGesture,
+  // but builds and composes it with the legacy Gesture.Pan() API itself, so the
+  // legacy builder is what it needs at runtime.
+  const panGesture = useMemo(() => Gesture.Pan().activateAfterLongPress(250) as unknown as PanGesture, []);
   return (
     <NestedReorderableList
       panGesture={panGesture}

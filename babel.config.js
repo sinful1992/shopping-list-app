@@ -7,6 +7,11 @@ module.exports = {
     // Keep 'react-native-worklets/plugin' LAST (reanimated requirement).
     ['babel-plugin-react-compiler', { target: '19' }],
     ['@babel/plugin-proposal-decorators', { legacy: true }],
+    // RN 0.88's preset defaults to the 'hermes-stable' profile, which keeps
+    // class syntax and so no longer runs class-properties. WatermelonDB's
+    // decorated fields (`@field('x') name!: string`) need it right after the
+    // legacy decorators, or the TypeScript transform rejects them.
+    ['@babel/plugin-transform-class-properties', { loose: true }],
     [
       'module:react-native-dotenv',
       {
