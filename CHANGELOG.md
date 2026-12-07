@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- 1.56.9: dependencies updated to their latest patch/minor releases (task 240): @react-native-firebase/* 26.4.2 (app-check pinned to match), React Navigation 7.22/7.5.3/7.12.3, supabase-js 2.120, RevenueCat 10.16.2, screens 4.31, safe-area-context 5.11, svg 15.16, gesture-handler 2.33.1, worklets 0.13.2, image-picker 8.3, bootsplash 7.4, google-signin 16.2, clipboard 1.17, datetimepicker 9.3, get-random-values 2.1, gifted-charts 1.4.83, uuid 14.0.3; Babel 7.29.17, firebase-tools 15.38, firebase-admin 14.5.1, prettier 3.10, dotenv 3.4.12; non-breaking transitive fixes from npm audit. Held back: reanimated stays on 4.7.x (4.8 needs React Native 0.87), knip stays on 6.47 (6.48 adds new findings, 6.49+ does not run on older CPUs). Major upgrades come in their own release.
+
+### Fixed
+- 1.56.11: pull to refresh on a list now recalculates the predicted prices instead of reusing the 30-minute cache, so a trip just finished on another phone shows its prices (linus #17452, task 240). Tests usePricePredictions + PricePredictionService.ada (3 new).
+- 1.56.10: a failed store-suggestions read no longer wipes the list's predicted prices; only the suggestions are cleared (linus review #17452, task 240). Test usePricePredictions (fails on 1.56.9).
+- 1.56.8: tests only — review break tests for the first-load replay: an item added then removed during the load stays removed; a newer held copy (with its price) beats an older cache-answered snapshot (task 240, ada review #17447). Both fail on 1.56.5.
+- 1.56.7: an item or list that was added and then removed while a screen was still loading no longer comes back, and an item held from that time replaces an older copy from a stale first read, so its price shows (ada #17447, task 240). Tests FirebaseSyncListener.earlyAdd.linus (16; 3 new fail on 1.56.5).
+- 1.56.6: the family members list in Settings, and member names on Home, update live when someone joins, leaves or renames. Before, they were read once and changed only after leaving the screen and coming back (task 240). Tests FamilyMembers.subscribe.linus (11), useSettings.liveMembers.linus (5), useFamilyMemberNames.linus (3); 17 fail on the old one-time read.
+- 1.56.5: items and lists that another member adds while a list or Home is still loading now appear without leaving the screen. They used to be dropped if they arrived before the first read finished (or if that read came from a stale cache), and that took an item's price with it (task 240). Tests FirebaseSyncListener.earlyAdd.linus (12; 5 fail on the old listener).
+- 1.56.4: predicted prices are no longer stuck empty for 30 minutes when the list opened before any completed trip had synced (or a read failed): an empty answer is not cached (task 240). Tests PricePredictionService.ada (4; 3 fail on the old cache).
+- 1.56.3: item prices show in an open list without pull to refresh. Predicted prices now load as soon as both the list's family and its items are known, in either order, and again when an item name is added (debounced 300 ms; ticks, quantities and prices never reload). Before, they loaded once and were skipped when the items arrived before the list (task 240). Tests usePricePredictions (11; 7 fail on the old once-only gate).
+
 ### Security
 - Connector design notes are kept outside the repo.
 - 1.56.2: code comments and test names tidied (no behaviour change).

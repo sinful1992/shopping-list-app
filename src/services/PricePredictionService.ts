@@ -55,6 +55,12 @@ class PricePredictionService {
     // Calculate fresh predictions
     const predictions = await this.calculatePredictions(familyGroupId);
 
+    // Nothing to predict yet (no completed trip synced, or a read error):
+    // don't keep the empty answer for 30 minutes — ask again next time.
+    if (Object.keys(predictions).length === 0) {
+      return predictions;
+    }
+
     // Update both caches
     this.predictionCache.set(familyGroupId, predictions);
     const timestamp = Date.now();
@@ -64,6 +70,17 @@ class PricePredictionService {
     this.persistToStorage(familyGroupId, predictions, timestamp);
 
     return predictions;
+  }
+
+  /** Forget the cached predictions of a family (memory and saved copy), e.g. on pull to refresh. */
+  async invalidate(familyGroupId: string): Promise<void> {
+    this.predictionCache.delete(familyGroupId);
+    this.cacheTimestamps.delete(familyGroupId);
+    try {
+      await AsyncStorage.removeItem(this.STORAGE_KEY_PREFIX + familyGroupId);
+    } catch {
+      // The memory copy is gone; a stale saved copy only lasts until its TTL.
+    }
   }
 
   /**

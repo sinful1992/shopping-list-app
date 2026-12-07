@@ -28,8 +28,6 @@ import ShoppingListManager from '../../services/ShoppingListManager';
 import { useUser } from '../../contexts/UserContext';
 import SyncEngine from '../../services/SyncEngine';
 import FirebaseSyncListener from '../../services/FirebaseSyncListener';
-import PricePredictionService from '../../services/PricePredictionService';
-import PriceHistoryService from '../../services/PriceHistoryService';
 import CategoryService, { CategoryType } from '../../services/CategoryService';
 import CategoryHistoryService from '../../services/CategoryHistoryService';
 import StoreHistoryService from '../../services/StoreHistoryService';
@@ -52,6 +50,7 @@ import { useQuantityEditor } from './hooks/useQuantityEditor';
 import { useListSubscriptions } from './hooks/useListSubscriptions';
 import { useShoppingMode } from './hooks/useShoppingMode';
 import { useListModals } from './hooks/useListModals';
+import { usePricePredictions } from './hooks/usePricePredictions';
 import { calculateShoppingStats } from '../../utils/shoppingStats';
 import { sanitizeError } from '../../utils/sanitize';
 import { useAdMob } from '../../contexts/AdMobContext';
@@ -120,8 +119,6 @@ const ListDetailScreen = () => {
   const [checkedCount, setCheckedCount] = useState(0);
   const [uncheckedCount, setUncheckedCount] = useState(0);
   const [isCreatingPartialList, setIsCreatingPartialList] = useState(false);
-  const [predictedPrices, setPredictedPrices] = useState<{ [key: string]: number }>({});
-  const [smartSuggestions, setSmartSuggestions] = useState<Map<string, { bestStore: string; bestPrice: number; savings: number }>>(new Map());
   const [isShoppingHeaderExpanded, setIsShoppingHeaderExpanded] = useState(false);
 
   // Store layout state
@@ -158,9 +155,6 @@ const ListDetailScreen = () => {
   // Cache haptic setting to avoid AsyncStorage read on every toggle
   const hapticEnabledRef = useRef(false);
 
-  // Tracks whether predictions have been loaded for the current list mount
-  const predictionsLoadedRef = useRef(false);
-
   // Refs to avoid list closure in useCallback handlers
   const listFamilyGroupIdRef = useRef<string | undefined>(undefined);
   const listStoreNameRef = useRef<string | undefined>(undefined);
@@ -184,6 +178,18 @@ const ListDetailScreen = () => {
     });
   }, []));
 
+  // Predicted prices + store suggestions: (re)load whenever the family id is
+  // known and the item names change, whichever arrives first (task 240).
+  const {
+    predictedPrices,
+    smartSuggestions,
+    reload: reloadPredictions,
+  } = usePricePredictions(list?.familyGroupId, items, (predictions) => {
+    // Recalculate stats with the freshly loaded predictions (the
+    // predictedPrices state update hasn't landed yet)
+    applyShoppingStats(itemsRef.current, predictions);
+  });
+
   // Compute + apply shopping stats (pure math lives in utils/shoppingStats).
   // `predictions` override lets callers use freshly-loaded prices before the
   // predictedPrices state update has landed.
@@ -203,16 +209,12 @@ const ListDetailScreen = () => {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isValidListId]);
 
-  // WatermelonDB list/item observers + NetInfo + InteractionManager deferral
+  // WatermelonDB list/item observers + NetInfo
   const { isOnline } = useListSubscriptions(listId, isValidListId, {
     onMount: () => {
       isMountedRef.current = true;
       // Eager: fast local DB reads needed immediately
       loadListMetadata();
-    },
-    onAfterInteractions: () => {
-      // Deferred: expensive predictions after navigation animation completes
-      loadPredictions();
     },
     onList: (updatedList) => {
       if (!currentUserIdRef.current) return;
@@ -231,17 +233,9 @@ const ListDetailScreen = () => {
       }
 
       applyShoppingStats(mergedItems);
-
-      if (!predictionsLoadedRef.current && mergedItems.length > 0 && listFamilyGroupIdRef.current) {
-        predictionsLoadedRef.current = true;
-        predictPricesFromHistory(mergedItems, listFamilyGroupIdRef.current);
-      }
     },
     onCleanup: () => {
       isMountedRef.current = false;
-      predictionsLoadedRef.current = false;
-      setPredictedPrices({});
-      setSmartSuggestions(new Map());
 
       // Flush pending qty writes on unmount — don't lose data
       flushQtyWrites();
@@ -303,45 +297,10 @@ const ListDetailScreen = () => {
     }
   };
 
-  const loadPredictions = async () => {
-    const familyGroupId = listFamilyGroupIdRef.current;
-    if (!familyGroupId || itemsRef.current.length === 0) return;
-    await predictPricesFromHistory(itemsRef.current, familyGroupId);
-  };
-
-  const predictPricesFromHistory = useCallback(async (itemsList: Item[], familyGroupId: string) => {
-    if (!familyGroupId || !itemsList) return;
-
-    try {
-      // Use cached price prediction service - much faster!
-      const predictions = await PricePredictionService.getPredictionsForFamilyGroup(familyGroupId);
-      setPredictedPrices(predictions);
-
-      // Get smart suggestions for items where there's a price difference across stores
-      const itemNames = itemsList
-        .filter(item => item && item.name && typeof item.name === 'string')
-        .map(item => item.name);
-
-      if (itemNames.length > 0) {
-        const suggestions = await PriceHistoryService.getSmartSuggestions(familyGroupId, itemNames);
-        setSmartSuggestions(suggestions);
-      }
-
-      // Recalculate stats with the freshly loaded predictions (passing them
-      // explicitly — the predictedPrices state update hasn't landed yet)
-      applyShoppingStats(itemsList, predictions);
-    } catch {
-      setPredictedPrices({});
-      setSmartSuggestions(new Map());
-    }
-  }, [applyShoppingStats]);
-
   const onRefresh = async () => {
     setRefreshing(true);
-    const freshList = await loadListMetadata();
-    if (freshList?.familyGroupId) {
-      await predictPricesFromHistory(itemsRef.current, freshList.familyGroupId);
-    }
+    await loadListMetadata();
+    await reloadPredictions(true);
     setRefreshing(false);
   };
 
@@ -736,14 +695,17 @@ const ListDetailScreen = () => {
     }, [list?.storeName, list?.familyGroupId])
   );
 
-  // Reload smart suggestions on re-focus (not initial mount — subscription handles that)
+  // Reload predictions on re-focus (not the first focus — the hook loads then)
+  const focusedOnceRef = useRef(false);
   useFocusEffect(useCallback(() => {
-    const fgid = listFamilyGroupIdRef.current;
-    const currentItems = itemsRef.current;
-    if (predictionsLoadedRef.current && fgid && currentItems.length > 0) {
-      predictPricesFromHistory(currentItems, fgid);
+    if (!focusedOnceRef.current) {
+      focusedOnceRef.current = true;
+      return;
     }
-  }, [predictPricesFromHistory]));
+    if (listFamilyGroupIdRef.current && itemsRef.current.length > 0) {
+      reloadPredictions();
+    }
+  }, [reloadPredictions]));
 
   const handleCategoryDragEnd = useCallback((reorderedItems: Item[]) => {
     const reorderedIds = new Set(reorderedItems.map(i => i.id));

@@ -21,7 +21,7 @@ jest.mock('../../services/SyncEngine', () => ({
 // Only so this file also runs against the old hook, which imported it.
 jest.mock('../../services/NotificationManager', () => ({ __esModule: true, default: { clearToken: jest.fn(async () => undefined) } }));
 jest.mock('../../services/CrashReporting', () => ({ __esModule: true, default: { recordError: jest.fn() } }));
-jest.mock('../../services/FamilyMembers', () => ({ loadFamilyMembers: jest.fn(async () => []) }));
+jest.mock('../../services/FamilyMembers', () => ({ loadFamilyMembers: jest.fn(async () => []), subscribeFamilyMembers: jest.fn(() => () => {}) }));
 jest.mock('../../services/ReceiptOCRService', () => ({
   __esModule: true,
   default: { getServerUrl: jest.fn(async () => ''), setServerUrl: jest.fn() },

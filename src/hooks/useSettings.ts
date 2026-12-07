@@ -6,7 +6,7 @@ import { User, FamilyGroup, FamilyRole, JoinRequest } from '../models/types';
 import { useUser } from '../contexts/UserContext';
 import AuthenticationModule, { ReauthMethod } from '../services/AuthenticationModule';
 import CrashReporting from '../services/CrashReporting';
-import { loadFamilyMembers } from '../services/FamilyMembers';
+import { subscribeFamilyMembers } from '../services/FamilyMembers';
 import SyncEngine from '../services/SyncEngine';
 import ReceiptOCRService from '../services/ReceiptOCRService';
 
@@ -57,6 +57,7 @@ export function useSettings() {
   const [ocrServerUrl, setOcrServerUrlState] = useState('');
   const [joinRequests, setJoinRequests] = useState<JoinRequest[]>([]);
   const joinRequestsUnsubscribeRef = useRef<(() => void) | null>(null);
+  const membersUnsubscribeRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     loadSettingsData();
@@ -64,6 +65,9 @@ export function useSettings() {
     loadOcrServerUrl();
     return () => {
       joinRequestsUnsubscribeRef.current?.();
+      joinRequestsUnsubscribeRef.current = null;
+      membersUnsubscribeRef.current?.();
+      membersUnsubscribeRef.current = null;
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.uid, user?.familyGroupId]);
@@ -112,6 +116,22 @@ export function useSettings() {
       if (!currentUser) return;
 
       if (currentUser.familyGroupId) {
+        // Both listeners are opened before the first await (task 240): opened
+        // after it, a screen closed during the group read would leave them
+        // running with nothing to stop them. A failed group read cannot take
+        // them down either.
+        joinRequestsUnsubscribeRef.current?.();
+        joinRequestsUnsubscribeRef.current = AuthenticationModule.listenForJoinRequests(
+          currentUser.familyGroupId,
+          setJoinRequests,
+        );
+        // Live: a member who joins, leaves or renames shows without leaving Settings.
+        membersUnsubscribeRef.current?.();
+        membersUnsubscribeRef.current = subscribeFamilyMembers(
+          currentUser.familyGroupId,
+          setFamilyMembers,
+        );
+
         const group = await AuthenticationModule.getUserFamilyGroup(currentUser.uid);
         setFamilyGroup(group);
 
@@ -126,20 +146,6 @@ export function useSettings() {
               setInvitationCode('NOT_FOUND');
             }
           }
-        }
-
-        // Registered before the member load so that a failure reading members
-        // cannot take the join-request listener down with it.
-        joinRequestsUnsubscribeRef.current?.();
-        joinRequestsUnsubscribeRef.current = AuthenticationModule.listenForJoinRequests(
-          currentUser.familyGroupId,
-          setJoinRequests,
-        );
-
-        if (group && group.memberIds) {
-          const memberIdsList = Object.keys(group.memberIds);
-          const members = await loadFamilyMembers(memberIdsList);
-          setFamilyMembers(members);
         }
       }
     } catch (error: unknown) {

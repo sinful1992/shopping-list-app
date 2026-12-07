@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
-import AuthenticationModule from '../services/AuthenticationModule';
-import CrashReporting from '../services/CrashReporting';
-import { loadFamilyMembers, memberName } from '../services/FamilyMembers';
+import { subscribeFamilyMembers, memberName } from '../services/FamilyMembers';
 
-/** uid → name for the family group's current members. Empty until loaded, or when offline. */
+/**
+ * uid → name for the family group's current members, live (task 240): a
+ * member who joins, leaves or renames updates without leaving the screen.
+ * Empty until loaded, or when offline.
+ */
 export function useFamilyMemberNames(familyGroupId: string | null, currentUid: string | null): Map<string, string> {
   const [names, setNames] = useState<Map<string, string>>(() => new Map());
 
@@ -12,17 +14,9 @@ export function useFamilyMemberNames(familyGroupId: string | null, currentUid: s
       setNames(new Map());
       return;
     }
-    let cancelled = false;
-    (async () => {
-      try {
-        const group = await AuthenticationModule.getUserFamilyGroup(currentUid);
-        const members = await loadFamilyMembers(Object.keys(group?.memberIds ?? {}));
-        if (!cancelled) setNames(new Map(members.map(m => [m.uid, memberName(m)])));
-      } catch (error) {
-        CrashReporting.recordError(error as Error, 'useFamilyMemberNames');
-      }
-    })();
-    return () => { cancelled = true; };
+    return subscribeFamilyMembers(familyGroupId, members => {
+      setNames(new Map(members.map(m => [m.uid, memberName(m)])));
+    });
   }, [familyGroupId, currentUid]);
 
   return names;
