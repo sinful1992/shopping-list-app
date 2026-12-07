@@ -38,11 +38,19 @@ jest.mock('react-native-gesture-handler', () => ({
   Gesture: {
     Pan: () => {
       mockPanCount++;
-      const g = { activateAfterLongPress: (ms: number) => { mockActivateAfterLongPress(ms); return g; } };
+      const g: any = {
+        activateAfterLongPress: (ms: number) => { mockActivateAfterLongPress(ms); return g; },
+        manualActivation: () => g,
+        onTouchesMove: () => g,
+      };
       return g;
     },
   },
 }));
+jest.mock('react-native-reanimated', () => {
+  const ReactActual = jest.requireActual('react');
+  return { useSharedValue: (v: any) => ReactActual.useRef({ value: v }).current };
+});
 jest.mock('../AnimatedItemCard', () => ({
   __esModule: true,
   default: (props: any) => { mockCardProps.push(props); return null; },
@@ -82,9 +90,9 @@ beforeEach(() => {
 });
 
 describe('CategoryItemList drag reorder', () => {
-  it('drags start on a 250 ms long press', () => {
+  it('the pan has no long-press timer of its own (the row long press starts the drag, task 242)', () => {
     render();
-    expect(mockActivateAfterLongPress).toHaveBeenCalledWith(250);
+    expect(mockActivateAfterLongPress).not.toHaveBeenCalled();
     expect(mockListProps.current.panGesture).toBeDefined();
   });
 

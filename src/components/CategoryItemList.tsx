@@ -1,4 +1,4 @@
-import React, { memo, useMemo } from 'react';
+import React, { memo, useCallback, useMemo } from 'react';
 import {
   NestedReorderableList,
   useReorderableDrag,
@@ -6,6 +6,7 @@ import {
   ReorderableListReorderEvent,
 } from 'react-native-reorderable-list';
 import { Gesture, type PanGesture } from 'react-native-gesture-handler';
+import { useSharedValue } from 'react-native-reanimated';
 import AnimatedItemCard from './AnimatedItemCard';
 import { Item } from '../models/types';
 
@@ -20,6 +21,40 @@ const DraggableItemRow: React.FC<DraggableItemRowProps> = ({ isListLocked, child
   const drag = useReorderableDrag();
   return <>{children(!isListLocked ? drag : undefined)}</>;
 };
+
+/**
+ * The row's long press (TouchableOpacity delayLongPress) starts the drag; the pan only
+ * moves it. The pan activates by hand, on the first finger move after the drag started,
+ * instead of on its own 250 ms timer: an active pan cancels the touchable, so when the
+ * two timers raced the pan usually won and the row never lifted.
+ */
+export function useDragAfterLongPressPan() {
+  const dragStarted = useSharedValue(false);
+  // reorderable-list 0.18 types panGesture as gesture-handler 3's PanGesture,
+  // but builds and composes it with the legacy Gesture.Pan() API itself, so the
+  // legacy builder is what it needs at runtime.
+  const panGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .manualActivation(true)
+        .onTouchesMove((_e, manager) => {
+          'worklet';
+          if (dragStarted.value) {
+            manager.activate();
+          }
+        }) as unknown as PanGesture,
+    [dragStarted],
+  );
+  const onDragStart = useCallback(() => {
+    'worklet';
+    dragStarted.value = true;
+  }, [dragStarted]);
+  const onDragEnd = useCallback(() => {
+    'worklet';
+    dragStarted.value = false;
+  }, [dragStarted]);
+  return { panGesture, onDragStart, onDragEnd };
+}
 
 interface CategoryItemListProps {
   catItems: Item[];
@@ -50,13 +85,12 @@ const CategoryItemList = memo(({
   onIncrement,
   onDecrement,
 }: CategoryItemListProps) => {
-  // reorderable-list 0.18 types panGesture as gesture-handler 3's PanGesture,
-  // but builds and composes it with the legacy Gesture.Pan() API itself, so the
-  // legacy builder is what it needs at runtime.
-  const panGesture = useMemo(() => Gesture.Pan().activateAfterLongPress(250) as unknown as PanGesture, []);
+  const { panGesture, onDragStart, onDragEnd } = useDragAfterLongPressPan();
   return (
     <NestedReorderableList
       panGesture={panGesture}
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
       data={catItems}
       keyExtractor={(item: Item) => item.id}
       onReorder={({ from, to }: ReorderableListReorderEvent) => onReorder(reorderItems(catItems, from, to))}
