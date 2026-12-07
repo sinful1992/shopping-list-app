@@ -35,6 +35,7 @@ import ImageStorageManager from './ImageStorageManager';
 import SyncEngine from './SyncEngine';
 import CrashReporting from './CrashReporting';
 import { deleteConnectorData } from './ConnectorGrants';
+import { runLocalSessionResets } from './sessionReset';
 
 /** How an already signed-in account proves it is still present. */
 export type ReauthMethod = 'google' | 'password';
@@ -298,6 +299,9 @@ class AuthenticationModule {
     SyncEngine.resetForSignOut();
     await LocalStorageManager.clearAllData();
     await ImageStorageManager.clearUploadQueue();
+    // The items are gone: forget which trips were fetched and the old
+    // account's predicted prices, or the next sign-in shows none (task 241).
+    await runLocalSessionResets();
   }
 
   private async runSignOut(): Promise<void> {

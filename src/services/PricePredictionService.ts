@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import ShoppingListManager from './ShoppingListManager';
 import LocalStorageManager from './LocalStorageManager';
 import { safeJsonParse } from '../utils/safeJsonParse';
+import { onLocalSessionCleared } from './sessionReset';
 
 /**
  * PricePredictionService
@@ -13,6 +14,10 @@ class PricePredictionService {
   private static instance: PricePredictionService;
   private predictionCache: Map<string, { [itemName: string]: number }> = new Map();
   private cacheTimestamps: Map<string, number> = new Map();
+  /** Bumped by invalidate: a calculation that started before it must not cache its result. */
+  private generations: Map<string, number> = new Map();
+  /** Bumped by clearAll (sign-out): drops every calculation in flight, any family. */
+  private epoch = 0;
   private readonly CACHE_TTL = 1000 * 60 * 30; // 30 minutes
   private readonly STORAGE_KEY_PREFIX = '@price_predictions_';
 
@@ -38,6 +43,9 @@ class PricePredictionService {
       return cached;
     }
 
+    const generation = this.generations.get(familyGroupId) ?? 0;
+    const epoch = this.epoch;
+
     // Check persistent storage cache
     const storedData = await AsyncStorage.getItem(this.STORAGE_KEY_PREFIX + familyGroupId);
     const cachedStorage = safeJsonParse<{ predictions: any; timestamp: number } | null>(storedData, null);
@@ -46,18 +54,28 @@ class PricePredictionService {
     const usable = !!cachedStorage && typeof cachedStorage === 'object'
       && !!cachedStorage.predictions && typeof cachedStorage.predictions === 'object'
       && !Array.isArray(cachedStorage.predictions) && typeof cachedStorage.timestamp === 'number';
-    if (usable && Date.now() - cachedStorage!.timestamp < this.CACHE_TTL) {
+    if (usable && Date.now() - cachedStorage!.timestamp < this.CACHE_TTL
+      && (this.generations.get(familyGroupId) ?? 0) === generation && this.epoch === epoch) {
       this.predictionCache.set(familyGroupId, cachedStorage!.predictions);
       this.cacheTimestamps.set(familyGroupId, cachedStorage!.timestamp);
       return cachedStorage!.predictions;
     }
 
     // Calculate fresh predictions
+    const calcGeneration = this.generations.get(familyGroupId) ?? 0;
+    const calcEpoch = this.epoch;
     const predictions = await this.calculatePredictions(familyGroupId);
 
     // Nothing to predict yet (no completed trip synced, or a read error):
     // don't keep the empty answer for 30 minutes — ask again next time.
     if (Object.keys(predictions).length === 0) {
+      return predictions;
+    }
+
+    // invalidate() ran while this was calculating (new items, pull to
+    // refresh): the answer is still the best this caller has, but it must not
+    // be kept for 30 minutes over the fresher data.
+    if ((this.generations.get(familyGroupId) ?? 0) !== calcGeneration || this.epoch !== calcEpoch) {
       return predictions;
     }
 
@@ -74,12 +92,29 @@ class PricePredictionService {
 
   /** Forget the cached predictions of a family (memory and saved copy), e.g. on pull to refresh. */
   async invalidate(familyGroupId: string): Promise<void> {
+    this.generations.set(familyGroupId, (this.generations.get(familyGroupId) ?? 0) + 1);
     this.predictionCache.delete(familyGroupId);
     this.cacheTimestamps.delete(familyGroupId);
     try {
       await AsyncStorage.removeItem(this.STORAGE_KEY_PREFIX + familyGroupId);
     } catch {
       // The memory copy is gone; a stale saved copy only lasts until its TTL.
+    }
+  }
+
+  /**
+   * Sign-out: forget every family's predictions (memory and saved copies), so
+   * the old account's prices never show for the next one. Never throws.
+   */
+  async clearAll(): Promise<void> {
+    this.epoch++;
+    this.predictionCache.clear();
+    this.cacheTimestamps.clear();
+    try {
+      const keys = (await AsyncStorage.getAllKeys()).filter(k => k.startsWith(this.STORAGE_KEY_PREFIX));
+      if (keys.length > 0) await AsyncStorage.removeMany(keys);
+    } catch {
+      // Memory is clear; a stale saved copy only lasts until its TTL.
     }
   }
 
@@ -153,4 +188,6 @@ class PricePredictionService {
   }
 }
 
-export default PricePredictionService.getInstance();
+const pricePredictionService = PricePredictionService.getInstance();
+onLocalSessionCleared(() => pricePredictionService.clearAll());
+export default pricePredictionService;

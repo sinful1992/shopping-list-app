@@ -9,6 +9,10 @@ jest.mock('../../../../services/PricePredictionService', () => ({
   __esModule: true,
   default: { getPredictionsForFamilyGroup: jest.fn(), invalidate: jest.fn() },
 }));
+jest.mock('../../../../services/analyticsItemBackfill', () => ({
+  __esModule: true,
+  ensureCompletedItemsBackfilled: jest.fn(() => Promise.resolve({ fetched: 0 })),
+}));
 jest.mock('../../../../services/PriceHistoryService', () => ({
   __esModule: true,
   default: { getSmartSuggestions: jest.fn() },
