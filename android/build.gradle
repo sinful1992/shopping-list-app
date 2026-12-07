@@ -52,3 +52,16 @@ allprojects {
         exclude group: 'com.android.support', module: 'support-annotations'
     }
 }
+
+// React Native 0.88 turns BuildConfig on only for libraries that apply its own
+// plugin; 0.86 did it for every Android library. WatermelonDB (and any library
+// like it) reads BuildConfig.DEBUG, so switch it on for all library modules.
+// finalizeDsl is registered here, before the libraries are evaluated (AGP 9
+// rejects it once a project's DSL is final).
+subprojects { sub ->
+    sub.pluginManager.withPlugin("com.android.library") {
+        sub.extensions.getByName("androidComponents").finalizeDsl { ext ->
+            ext.buildFeatures.buildConfig = true
+        }
+    }
+}
