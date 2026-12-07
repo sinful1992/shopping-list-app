@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+- Build only (no app change): the Android CI build installs with `npm ci` on Node 22, so the APK uses exactly the tested package-lock.json; on a Gradle 9 wrapper (React Native 0.88) it also writes the AGP 9 opt-outs android.builtInKotlin=false and android.newDsl=false; server functions get firebase-admin 14.5.1 and @types/node 22.20.7 (not deployed) (task 241).
 - 1.56.13: @react-native-firebase/app-check pinned exactly at 27.2.0 again (was a caret in 1.56.12; linus #17492).
 - 1.56.12: native library majors, tier 1 (task 240): @react-native-firebase 26 → 27.2 (Firebase BoM 35, JS SDK 13), google-mobile-ads 16 → 17.5, keychain 10 → 11, google-signin 16 → 17. Kotlin Gradle plugin 2.2.20 → 2.4.0 (Firebase 27 ships Kotlin 2.4 metadata) and KSP pinned 2.3.15 for async-storage's Room. Local debug build OK; tsc clean.
 
