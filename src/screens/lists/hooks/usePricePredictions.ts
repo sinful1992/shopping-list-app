@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Item } from '../../../models/types';
 import PricePredictionService from '../../../services/PricePredictionService';
 import PriceHistoryService from '../../../services/PriceHistoryService';
+import { ensureCompletedItemsBackfilled } from '../../../services/analyticsItemBackfill';
 
 export type Predictions = { [itemName: string]: number };
 export type SmartSuggestions = Map<string, { bestStore: string; bestPrice: number; savings: number }>;
@@ -73,6 +74,19 @@ export function usePricePredictions(
     const timer = setTimeout(() => { reload(); }, PREDICTION_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [familyGroupId, namesKey, reload]);
+
+  // After a fresh sign-in the completed trips have no local items yet, so the
+  // first load predicts nothing. The backfill runs once per family per app
+  // start (shared by every open list); when it brings items, it has already
+  // invalidated the cache, and this list reloads once.
+  useEffect(() => {
+    if (!familyGroupId) return;
+    let active = true;
+    ensureCompletedItemsBackfilled(familyGroupId).then(({ fetched }) => {
+      if (active && fetched > 0) reload();
+    });
+    return () => { active = false; };
+  }, [familyGroupId, reload]);
 
   // Unmount: late results are dropped.
   useEffect(() => () => { seqRef.current++; }, []);

@@ -13,6 +13,8 @@ class PricePredictionService {
   private static instance: PricePredictionService;
   private predictionCache: Map<string, { [itemName: string]: number }> = new Map();
   private cacheTimestamps: Map<string, number> = new Map();
+  /** Bumped by invalidate: a calculation that started before it must not cache its result. */
+  private generations: Map<string, number> = new Map();
   private readonly CACHE_TTL = 1000 * 60 * 30; // 30 minutes
   private readonly STORAGE_KEY_PREFIX = '@price_predictions_';
 
@@ -38,6 +40,8 @@ class PricePredictionService {
       return cached;
     }
 
+    const generation = this.generations.get(familyGroupId) ?? 0;
+
     // Check persistent storage cache
     const storedData = await AsyncStorage.getItem(this.STORAGE_KEY_PREFIX + familyGroupId);
     const cachedStorage = safeJsonParse<{ predictions: any; timestamp: number } | null>(storedData, null);
@@ -46,18 +50,27 @@ class PricePredictionService {
     const usable = !!cachedStorage && typeof cachedStorage === 'object'
       && !!cachedStorage.predictions && typeof cachedStorage.predictions === 'object'
       && !Array.isArray(cachedStorage.predictions) && typeof cachedStorage.timestamp === 'number';
-    if (usable && Date.now() - cachedStorage!.timestamp < this.CACHE_TTL) {
+    if (usable && Date.now() - cachedStorage!.timestamp < this.CACHE_TTL
+      && (this.generations.get(familyGroupId) ?? 0) === generation) {
       this.predictionCache.set(familyGroupId, cachedStorage!.predictions);
       this.cacheTimestamps.set(familyGroupId, cachedStorage!.timestamp);
       return cachedStorage!.predictions;
     }
 
     // Calculate fresh predictions
+    const calcGeneration = this.generations.get(familyGroupId) ?? 0;
     const predictions = await this.calculatePredictions(familyGroupId);
 
     // Nothing to predict yet (no completed trip synced, or a read error):
     // don't keep the empty answer for 30 minutes — ask again next time.
     if (Object.keys(predictions).length === 0) {
+      return predictions;
+    }
+
+    // invalidate() ran while this was calculating (new items, pull to
+    // refresh): the answer is still the best this caller has, but it must not
+    // be kept for 30 minutes over the fresher data.
+    if ((this.generations.get(familyGroupId) ?? 0) !== calcGeneration) {
       return predictions;
     }
 
@@ -74,6 +87,7 @@ class PricePredictionService {
 
   /** Forget the cached predictions of a family (memory and saved copy), e.g. on pull to refresh. */
   async invalidate(familyGroupId: string): Promise<void> {
+    this.generations.set(familyGroupId, (this.generations.get(familyGroupId) ?? 0) + 1);
     this.predictionCache.delete(familyGroupId);
     this.cacheTimestamps.delete(familyGroupId);
     try {

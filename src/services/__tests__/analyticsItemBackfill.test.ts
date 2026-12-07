@@ -16,6 +16,10 @@ jest.mock('../FirebaseSyncListener', () => ({
   default: { fetchItemsOnceForHistory: jest.fn() },
 }));
 
+// ensureCompletedItemsBackfilled (same module) uses these; not under test here.
+jest.mock('../LocalStorageManager', () => ({ __esModule: true, default: {} }));
+jest.mock('../PricePredictionService', () => ({ __esModule: true, default: {} }));
+
 const fetchItems = FirebaseSyncListener.fetchItemsOnceForHistory as jest.Mock;
 
 const GROUP = 'group-1';
