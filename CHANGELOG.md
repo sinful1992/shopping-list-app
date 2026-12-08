@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- 1.56.24: the startup logo no longer stays on screen when Android creates the app's screen a second time while the app is still running (task restore plus a launch, task 243). The splash library sets itself up only once per process, so the second screen kept the logo theme and the system splash with nothing to remove them; it now switches straight to the app theme and removes the system splash itself.
+
 ### Security
 - 1.56.18: dependency audit is clean for the app's production packages (was 13 high): a newer networking library version is pinned for the Firebase JavaScript SDK's server-side code, which the app itself never loads (task 241).
 
