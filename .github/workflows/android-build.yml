@@ -252,8 +252,16 @@ jobs:
           echo "::add-mask::$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).client_email||"")' "$RUNNER_TEMP/sa.json")"
           echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"
 
+      # --debug, because without it a refused API call only says "Failed to list
+      # functions". Lines that could carry credentials are dropped; the exit code
+      # of firebase itself is kept (pipefail).
       - name: Live functions (before)
-        run: firebase functions:list --project "$FB_PROJECT" --non-interactive
+        shell: bash
+        run: |
+          set -o pipefail
+          firebase functions:list --project "$FB_PROJECT" --non-interactive --debug 2>&1 \
+            | { grep -viE "authorization|bearer|token|private_key|x-goog-api-key|assertion" || true; } \
+            | { grep -vE "^\[debug\].*(>>> \[apiv2\]\[(query|body)\])" || true; }
 
       - name: Install and build functions
         if: ${{ inputs.functions == 'deploy' }}
