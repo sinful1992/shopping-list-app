@@ -261,7 +261,7 @@ jobs:
           set -o pipefail
           firebase functions:list --project "$FB_PROJECT" --non-interactive --debug 2>&1 \
             | { grep -viE "authorization|bearer|token|private_key|x-goog-api-key|assertion" || true; } \
-            | { grep -vE "^\[debug\].*(>>> \[apiv2\]\[(query|body)\])" || true; }
+            | { grep -vF ">>> [apiv2]" || true; }
 
       - name: Install and build functions
         if: ${{ inputs.functions == 'deploy' }}
