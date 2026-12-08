@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 - 1.56.26: startup logo guard (task 243): bootsplash 7.4.1 sets itself up once per process and ignores later calls, so a second MainActivity (recreate before the app's code loaded, a NEW_TASK|CLEAR_TASK launch) got no switch to the app theme and nothing removing Android 12's system splash. Every MainActivity create now does both itself; a first launch is unchanged (the library already did the same). Defensive fix: the stuck logo seen once on the emulator (task 242) was not reproduced; the skipped setup was, without a visible fault.
 
 ### Security
+- 1.56.25: build-tool dependency audit down from 1 high + 32 moderate to 1 high (task 243). Newer patched versions are pinned for glob, minimatch, test-exclude (inside jest), uuid (inside firebase-tools) and @opentelemetry/core (firebase-tools emulator only). Not in the app itself (app audit still 0). The one high left is tar 7 inside firebase-tools and node-gyp: the only fixed tar is 8, which changed its API and breaks both, so it waits for those tools to move. The pins are written per parent package (not by version), so npm 10 (Node 22, used by CI) and npm 11 build the same tree from the lock file.
 - 1.56.18: dependency audit is clean for the app's production packages (was 13 high): a newer networking library version is pinned for the Firebase JavaScript SDK's server-side code, which the app itself never loads (task 241).
 
 ### Tests
