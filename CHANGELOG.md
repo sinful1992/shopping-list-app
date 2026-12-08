@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### CI
+- 1.56.24: Android Build can now list or deploy the Cloud Function on its own (new `functions` input: none, list, deploy; default none keeps normal builds unchanged). With list or deploy, only the functions job runs: no APK and no rules deploy. Deploy sends only setFamilyGroupClaim, built from functions/ with npm ci (task 243).
+
 ### Security
 - 1.56.18: dependency audit is clean for the app's production packages (was 13 high): a newer networking library version is pinned for the Firebase JavaScript SDK's server-side code, which the app itself never loads (task 241).
 
