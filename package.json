@@ -1,6 +1,6 @@
 {
   "name": "FamilyShoppingList",
-  "version": "1.56.23",
+  "version": "1.56.25",
   "private": true,
   "license": "UNLICENSED",
   "author": "sinful1992",
@@ -110,6 +110,14 @@
     "yaml": ">=2.7.0",
     "eslint-plugin-ft-flow": ">=3.0.11",
     "jest-mock": "^30.4.1",
-    "@grpc/grpc-js": "^1.14.7"
+    "@grpc/grpc-js": "^1.14.7",
+    "glob@10": "^14.0.9",
+    "glob@13": "^14.0.9",
+    "minimatch@9": "^11.0.12",
+    "minimatch@10": "^11.0.12",
+    "minimatch@11": "^11.0.12",
+    "uuid@9": "^11.1.1",
+    "@opentelemetry/core@1": "^2.8.0",
+    "test-exclude@6": "^7.0.2"
   }
 }
