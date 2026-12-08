@@ -67,9 +67,16 @@ beforeEach(() => {
   // "never run", which is the state a device upgrading into v16 is in.
   (AsyncStorage.getItem as jest.Mock).mockResolvedValue(null);
   (AsyncStorage.setItem as jest.Mock).mockClear();
+  // RN 0.88: the backfill waits for an idle JS thread (5 s ceiling).
+  global.requestIdleCallback = jest.fn((cb: Parameters<typeof requestIdleCallback>[0]) => { cb({ didTimeout: false, timeRemaining: () => 50 }); return 1; });
 });
 
 describe('hoisted fields backfill', () => {
+  it('waits for the JS thread to idle, with a 5 s ceiling (RN 0.88 has no InteractionManager)', async () => {
+    await runHoistedFieldsBackfill();
+    expect(global.requestIdleCallback).toHaveBeenCalledWith(expect.any(Function), { timeout: 5000 });
+  });
+
   it('hoists a receipt total onto a row whose column is zero', async () => {
     const zeroed = makeList({ totalAmount: 0, receiptData: legacyReceipt(88.31) });
     await LocalStorageManager.saveList(zeroed);

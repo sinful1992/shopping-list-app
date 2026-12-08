@@ -4,12 +4,23 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Security
+- 1.56.18: dependency audit is clean for the app's production packages (was 13 high): a newer networking library version is pinned for the Firebase JavaScript SDK's server-side code, which the app itself never loads (task 241).
+
+### Tests
+- 1.56.17: tests only — drag-to-reorder wiring of a category list pinned for the React Native 0.88 / gesture-handler 3 upgrade: 250 ms long-press drag, one gesture object across re-renders, the order passed up comes from the library's own reorderItems (up, down, first, last, same place), fields kept, no drag on a locked list (task 241). CategoryItemList.reorder.linus (10), passes on 1.56.11 and 1.56.16.
+
 ### Changed
-- Build only (no app change): the Android CI build installs with `npm ci` on Node 22, so the APK uses exactly the tested package-lock.json; on a Gradle 9 wrapper (React Native 0.88) it also writes the AGP 9 opt-outs android.builtInKotlin=false and android.newDsl=false; server functions get firebase-admin 14.5.1 and @types/node 22.20.7 (not deployed) (task 241).
+- 1.56.23: tier 2 takes the drag-to-reorder fix from 1.56.22; the pan stays typed for gesture-handler 3 (task 242).
+- 1.56.21: tier 2 takes the price fixes from 1.56.14/1.56.15 (merged dev after PRs #94/#95/#96), no new code (task 242).
+- 1.56.20: tier 2 takes the CI build change (npm ci, Node 22, AGP 9 opt-outs written when the Gradle wrapper is 9.x) and requires Node 22.13 or newer, as React Native 0.88 does (task 241).
+- 1.56.19: tier 2 build fixes (task 241): React Native 0.88 no longer switches on BuildConfig for Android libraries that do not use its plugin, so WatermelonDB failed to compile ("cannot find symbol BuildConfig"); android/build.gradle now switches it on for every library, as 0.86 did. The app's own patch for reorderable-list is renamed from 0.18.1 to 0.18.3 (applies unchanged).
+- 1.56.16: native library majors, tier 2 (task 241): React Native 0.86.3 → 0.88.2 with React 19.3.0, gesture-handler 2 → 3.5, Reanimated 4.8.1 + worklets 0.14.1, RevenueCat (purchases + purchases-ui) 10 → 12.1, reorderable-list 0.18.3. Android: Gradle 9.4.1, Android Gradle plugin 9 (from React Native), compileSdk/build tools 37, R8 uses proguard-android-optimize. RN 0.88 removed InteractionManager: the receipt and hoisted-fields backfills now wait for requestIdleCallback (5 s ceiling). Babel runs class-properties after the decorators again (RN 0.88's preset keeps class syntax, which broke the database models). Edge-to-edge stays off.
 - 1.56.13: @react-native-firebase/app-check pinned exactly at 27.2.0 again (was a caret in 1.56.12; linus #17492).
 - 1.56.12: native library majors, tier 1 (task 240): @react-native-firebase 26 → 27.2 (Firebase BoM 35, JS SDK 13), google-mobile-ads 16 → 17.5, keychain 10 → 11, google-signin 16 → 17. Kotlin Gradle plugin 2.2.20 → 2.4.0 (Firebase 27 ships Kotlin 2.4 metadata) and KSP pinned 2.3.15 for async-storage's Room. Local debug build OK; tsc clean.
 
 ### Changed
+- Build only (no app change): the Android CI build installs with `npm ci` on Node 22, so the APK uses exactly the tested package-lock.json; on a Gradle 9 wrapper (React Native 0.88) it also writes the AGP 9 opt-outs android.builtInKotlin=false and android.newDsl=false; server functions get firebase-admin 14.5.1 and @types/node 22.20.7 (not deployed) (task 241).
 - 1.56.9: dependencies updated to their latest patch/minor releases (task 240): @react-native-firebase/* 26.4.2 (app-check pinned to match), React Navigation 7.22/7.5.3/7.12.3, supabase-js 2.120, RevenueCat 10.16.2, screens 4.31, safe-area-context 5.11, svg 15.16, gesture-handler 2.33.1, worklets 0.13.2, image-picker 8.3, bootsplash 7.4, google-signin 16.2, clipboard 1.17, datetimepicker 9.3, get-random-values 2.1, gifted-charts 1.4.83, uuid 14.0.3; Babel 7.29.17, firebase-tools 15.38, firebase-admin 14.5.1, prettier 3.10, dotenv 3.4.12; non-breaking transitive fixes from npm audit. Held back: reanimated stays on 4.7.x (4.8 needs React Native 0.87), knip stays on 6.47 (6.48 adds new findings, 6.49+ does not run on older CPUs). Major upgrades come in their own release.
 
 ### Fixed

@@ -12,7 +12,6 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
   },
 }));
 
-import { InteractionManager } from 'react-native';
 import LocalStorageManager from '../LocalStorageManager';
 import { runReceiptSyncBackfill } from '../receiptSyncBackfill';
 
@@ -27,7 +26,7 @@ const list = (over: Record<string, unknown>) => ({
 
 beforeEach(() => {
   mockStore.clear();
-  jest.spyOn(InteractionManager, 'runAfterInteractions').mockImplementation(((cb: () => void) => { cb(); return { cancel: () => {} }; }) as any);
+  global.requestIdleCallback = jest.fn((cb: Parameters<typeof requestIdleCallback>[0]) => { cb({ didTimeout: false, timeRemaining: () => 50 }); return 1; });
 });
 afterEach(() => jest.restoreAllMocks());
 
@@ -75,4 +74,9 @@ it('a failing run counts the try, and the third failing try marks failed', async
   await runReceiptSyncBackfill();
   expect(mockStore.get(FLAG)).toBe('failed');
   spy.mockRestore();
+});
+
+it('waits for the JS thread to idle, with a 5 s ceiling (RN 0.88 has no InteractionManager)', async () => {
+  await runReceiptSyncBackfill();
+  expect(global.requestIdleCallback).toHaveBeenCalledWith(expect.any(Function), { timeout: 5000 });
 });

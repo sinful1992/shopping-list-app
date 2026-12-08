@@ -46,13 +46,13 @@ describe('shareFamilyInvite', () => {
   afterEach(() => jest.restoreAllMocks());
 
   it('opens the share sheet with the invite message and reports a share', async () => {
-    const spy = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction });
+    const spy = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction, activityType: undefined });
     await expect(shareFamilyInvite('A3F7K9M2')).resolves.toBe(true);
     expect(spy).toHaveBeenCalledWith({ message: buildInviteMessage('A3F7K9M2') });
   });
 
   it('reports false when the user closes the share sheet', async () => {
-    jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.dismissedAction });
+    jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.dismissedAction, activityType: undefined });
     await expect(shareFamilyInvite('A3F7K9M2')).resolves.toBe(false);
   });
 });

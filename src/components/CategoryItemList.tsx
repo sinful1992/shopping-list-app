@@ -5,7 +5,7 @@ import {
   reorderItems,
   ReorderableListReorderEvent,
 } from 'react-native-reorderable-list';
-import { Gesture } from 'react-native-gesture-handler';
+import { Gesture, type PanGesture } from 'react-native-gesture-handler';
 import { useSharedValue } from 'react-native-reanimated';
 import AnimatedItemCard from './AnimatedItemCard';
 import { Item } from '../models/types';
@@ -30,6 +30,9 @@ const DraggableItemRow: React.FC<DraggableItemRowProps> = ({ isListLocked, child
  */
 export function useDragAfterLongPressPan() {
   const dragStarted = useSharedValue(false);
+  // reorderable-list 0.18 types panGesture as gesture-handler 3's PanGesture,
+  // but builds and composes it with the legacy Gesture.Pan() API itself, so the
+  // legacy builder is what it needs at runtime.
   const panGesture = useMemo(
     () =>
       Gesture.Pan()
@@ -39,7 +42,7 @@ export function useDragAfterLongPressPan() {
           if (dragStarted.value) {
             manager.activate();
           }
-        }),
+        }) as unknown as PanGesture,
     [dragStarted],
   );
   const onDragStart = useCallback(() => {

@@ -2,9 +2,9 @@
 
 buildscript {
     ext {
-        buildToolsVersion = "35.0.0"
+        buildToolsVersion = "37.0.0"
         minSdkVersion = 26
-        compileSdkVersion = 36
+        compileSdkVersion = 37
         targetSdkVersion = 36
         ndkVersion = "27.1.12297006"
         kotlinVersion = "2.4.0"
@@ -15,7 +15,7 @@ buildscript {
         mavenCentral()
     }
     dependencies {
-        classpath("com.android.tools.build:gradle:8.6.0")
+        classpath("com.android.tools.build:gradle")
         classpath("com.facebook.react:react-native-gradle-plugin")
         classpath("com.google.gms:google-services:4.5.0")
         classpath("com.google.firebase:firebase-crashlytics-gradle:3.0.8")
@@ -50,5 +50,18 @@ allprojects {
         exclude group: 'com.android.support', module: 'support-compat'
         exclude group: 'com.android.support', module: 'support-core-utils'
         exclude group: 'com.android.support', module: 'support-annotations'
+    }
+}
+
+// React Native 0.88 turns BuildConfig on only for libraries that apply its own
+// plugin; 0.86 did it for every Android library. WatermelonDB (and any library
+// like it) reads BuildConfig.DEBUG, so switch it on for all library modules.
+// finalizeDsl is registered here, before the libraries are evaluated (AGP 9
+// rejects it once a project's DSL is final).
+subprojects { sub ->
+    sub.pluginManager.withPlugin("com.android.library") {
+        sub.extensions.getByName("androidComponents").finalizeDsl { ext ->
+            ext.buildFeatures.buildConfig = true
+        }
     }
 }

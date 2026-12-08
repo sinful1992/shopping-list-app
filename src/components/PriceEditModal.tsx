@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   StyleSheet,
 } from 'react-native';
+import type { TextInputInstance } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
 import { Item } from '../models/types';
 import CategoryService from '../services/CategoryService';
@@ -37,7 +38,7 @@ const PriceEditModal: React.FC<PriceEditModalProps> = ({
   const { theme } = useTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
   const [price, setPrice] = useState('');
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<TextInputInstance>(null);
 
   useEffect(() => {
     if (item) {
