@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Fixed
-- 1.56.24: the startup logo no longer stays on screen when Android creates the app's screen a second time while the app is still running (task restore plus a launch, task 243). The splash library sets itself up only once per process, so the second screen kept the logo theme and the system splash with nothing to remove them; it now switches straight to the app theme and removes the system splash itself.
+- 1.56.26: startup logo guard (task 243): bootsplash 7.4.1 sets itself up once per process and ignores later calls, so a second MainActivity (recreate before the app's code loaded, a NEW_TASK|CLEAR_TASK launch) got no switch to the app theme and nothing removing Android 12's system splash. Every MainActivity create now does both itself; a first launch is unchanged (the library already did the same). Defensive fix: the stuck logo seen once on the emulator (task 242) was not reproduced; the skipped setup was, without a visible fault.
 
 ### Security
 - 1.56.18: dependency audit is clean for the app's production packages (was 13 high): a newer networking library version is pinned for the Firebase JavaScript SDK's server-side code, which the app itself never loads (task 241).

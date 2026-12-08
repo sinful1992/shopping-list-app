@@ -11,38 +11,23 @@ import com.zoontek.rnbootsplash.RNBootSplash;
 
 public class MainActivity extends ReactActivity {
 
-  // MainActivity instances created and not yet destroyed in this process.
-  // RNBootSplash.init only works once per process (until the host activity is
-  // destroyed), so a second live instance must not rely on it.
-  private static int sLiveInstances = 0;
-
   @Override
   protected void onCreate(Bundle savedInstanceState) {
     EdgeToEdge.enable(this);
-    if (sLiveInstances == 0) {
-      RNBootSplash.init(this, R.style.BootTheme);
-    } else {
-      // Another MainActivity already owns the splash (task restore + launch,
-      // notification tap...). init would be ignored and this activity would
-      // keep BootTheme with the system splash on top forever. The JS app is
-      // already loaded, so switch straight to the app theme and drop the
-      // system splash view without animation.
-      setTheme(R.style.AppTheme);
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        getSplashScreen().setOnExitAnimationListener(view -> view.remove());
-      }
+    // bootsplash 7.4.1 sets itself up once per process and ignores later calls
+    // until the React host activity is destroyed, so a second MainActivity
+    // (recreate before JS loaded, NEW_TASK|CLEAR_TASK launch...) gets no theme
+    // switch and no system-splash remover. Do both here on every create; on a
+    // first launch init has already done exactly the same.
+    RNBootSplash.init(this, R.style.BootTheme);
+    setTheme(R.style.AppTheme);
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      getSplashScreen().setOnExitAnimationListener(view -> view.remove());
     }
-    sLiveInstances++;
     // Pass null: react-native-screens fragments cannot be restored from saved
     // state (IllegalStateException on relaunch after process death); RN rebuilds
     // the UI from scratch instead.
     super.onCreate(null);
-  }
-
-  @Override
-  protected void onDestroy() {
-    sLiveInstances = Math.max(0, sLiveInstances - 1);
-    super.onDestroy();
   }
 
   /**
