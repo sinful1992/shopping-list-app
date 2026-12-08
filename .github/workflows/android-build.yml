@@ -248,6 +248,8 @@ jobs:
         run: |
           umask 077
           printf '%s' "$SA_JSON" > "$RUNNER_TEMP/sa.json"
+          # Public repo: keep the service account's email out of the logs.
+          echo "::add-mask::$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).client_email||"")' "$RUNNER_TEMP/sa.json")"
           echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"
 
       - name: Live functions (before)
@@ -271,6 +273,15 @@ jobs:
       - name: Live functions (after)
         if: ${{ inputs.functions == 'deploy' }}
         run: firebase functions:list --project "$FB_PROJECT" --non-interactive
+
+      # firebase-tools writes firebase-debug.log when a command fails; print only
+      # the API status and error lines (no request headers, no tokens).
+      - name: Why it failed
+        if: failure()
+        run: |
+          test -f firebase-debug.log || { echo "no firebase-debug.log"; exit 0; }
+          grep -iE "HTTP Error|\"code\"|\"status\"|\"message\"|PERMISSION|billing|has not been used|disabled|not found|denied|<<< \[apiv2\]\[status\]" firebase-debug.log \
+            | grep -viE "authorization|bearer|token|private_key|x-goog-api-key" | head -60
 
       - name: Remove service account
         if: always()
