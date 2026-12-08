@@ -20,5 +20,10 @@
     "@types/node": "^22.20.7",
     "typescript": "^5.9.3"
   },
-  "private": true
+  "private": true,
+  "overrides": {
+    "glob@10": "^14.0.9",
+    "minimatch@9": "^11.0.12",
+    "uuid@9": "^11.1.1"
+  }
 }

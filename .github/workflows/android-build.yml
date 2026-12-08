@@ -222,6 +222,8 @@ jobs:
   functions:
     if: ${{ github.event_name == 'workflow_dispatch' && (inputs.functions == 'list' || inputs.functions == 'deploy') }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     concurrency:
       group: functions-deploy
       cancel-in-progress: false
@@ -259,10 +261,12 @@ jobs:
           npm run build
 
       # Only the named function: a function live in the project but gone from
-      # source (e.g. an old webhook) is left alone instead of a delete prompt.
+      # source (e.g. an old webhook) is left alone, so --force cannot delete it.
+      # --force is needed because --non-interactive otherwise fails after a good
+      # deploy when it would ask to set the Artifact Registry cleanup policy.
       - name: Deploy setFamilyGroupClaim
         if: ${{ inputs.functions == 'deploy' }}
-        run: firebase deploy --only functions:setFamilyGroupClaim --project "$FB_PROJECT" --non-interactive
+        run: firebase deploy --only functions:setFamilyGroupClaim --project "$FB_PROJECT" --non-interactive --force
 
       - name: Live functions (after)
         if: ${{ inputs.functions == 'deploy' }}
