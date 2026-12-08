@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Security
-- 1.56.25: build-tool dependency audit down from 1 high + 32 moderate to 1 high (task 243). Newer patched versions are pinned for glob, minimatch, test-exclude (inside jest), uuid (inside firebase-tools) and @opentelemetry/core (firebase-tools emulator only). Not in the app itself (app audit still 0). The one high left is tar 7 inside firebase-tools and node-gyp: the only fixed tar is 8, which changed its API and breaks both, so it waits for those tools to move.
+- 1.56.25: build-tool dependency audit down from 1 high + 32 moderate to 1 high (task 243). Newer patched versions are pinned for glob, minimatch, test-exclude (inside jest), uuid (inside firebase-tools) and @opentelemetry/core (firebase-tools emulator only). Not in the app itself (app audit still 0). The one high left is tar 7 inside firebase-tools and node-gyp: the only fixed tar is 8, which changed its API and breaks both, so it waits for those tools to move. The pins are written per parent package (not by version), so npm 10 (Node 22, used by CI) and npm 11 build the same tree from the lock file.
 - 1.56.18: dependency audit is clean for the app's production packages (was 13 high): a newer networking library version is pinned for the Firebase JavaScript SDK's server-side code, which the app itself never loads (task 241).
 
 ### Tests
