@@ -6,6 +6,11 @@ on:
     paths:
       - 'supabase/functions/**'
   workflow_dispatch:
+    inputs:
+      ocr_key_only:
+        description: "Only set ocr-proxy's OCR_SHARED_SECRET from the repo secret; deploy nothing (task 244 key rotation)"
+        type: boolean
+        default: false
 
 jobs:
   deploy-functions:
@@ -28,6 +33,7 @@ jobs:
           version: 2.122.1
 
       - name: Deploy Edge Functions
+        if: ${{ !inputs.ocr_key_only }}
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_PROJECT_ID: cwpzfsfjrlxekghfyqub
@@ -46,6 +52,7 @@ jobs:
           supabase functions deploy ocr-proxy
 
       - name: Set Edge Function Secrets
+        if: ${{ !inputs.ocr_key_only }}
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_PROJECT_ID: cwpzfsfjrlxekghfyqub
@@ -55,7 +62,23 @@ jobs:
 
       # Task 220: the Claude connector (DESIGN §12). It goes out only once its production secrets exist, so a merge
       # made before USER's console steps ships nothing of it. Staging uses connector-staging.yml instead.
+      # Task 244: the OCR key could not be read back from anywhere, so it is rotated. Only this step runs on
+      # a dispatch with ocr_key_only=true; the value comes from the repo secret OCR_SHARED_SECRET and is never echoed.
+      - name: OCR proxy key (never echoed)
+        if: ${{ inputs.ocr_key_only }}
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_ID: cwpzfsfjrlxekghfyqub
+          KEY: ${{ secrets.OCR_SHARED_SECRET }}
+        run: |
+          [ -n "$KEY" ] || { echo "::error::repo secret OCR_SHARED_SECRET is not set"; exit 1; }
+          [ "${#KEY}" -ge 32 ] || { echo "::error::OCR_SHARED_SECRET is shorter than 32 characters"; exit 1; }
+          printf '%s' "$KEY" | grep -qE '^[A-Za-z0-9_-]+$' || { echo "::error::OCR_SHARED_SECRET has characters outside A-Z a-z 0-9 _ -"; exit 1; }
+          supabase secrets set --project-ref "$SUPABASE_PROJECT_ID" "OCR_SHARED_SECRET=$KEY" >/dev/null
+          echo "ocr-proxy OCR_SHARED_SECRET set"
+
       - name: Claude connector - check its secrets
+        if: ${{ !inputs.ocr_key_only }}
         id: connector
         env:
           DB_SA: ${{ secrets.CONNECTOR_DB_SERVICE_ACCOUNT_JSON }}

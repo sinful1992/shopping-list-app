@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Security
+- Deploy workflow: a manual run with `ocr_key_only` sets only the receipt-scan proxy's key from a repo secret and deploys nothing (task 244 key rotation). No app change.
 - Connector design notes are kept outside the repo.
 - 1.56.2: code comments and test names tidied (no behaviour change).
 - Security hardening of the connector, database rules, payments and server functions; details are kept private (1.55.4 to 1.56.1).
