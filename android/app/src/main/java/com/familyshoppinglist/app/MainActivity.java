@@ -1,5 +1,6 @@
 package com.familyshoppinglist.app;
 
+import android.os.Build;
 import android.os.Bundle;
 import androidx.activity.EdgeToEdge;
 import com.facebook.react.ReactActivity;
@@ -13,7 +14,16 @@ public class MainActivity extends ReactActivity {
   @Override
   protected void onCreate(Bundle savedInstanceState) {
     EdgeToEdge.enable(this);
+    // bootsplash 7.4.1 sets itself up once per process and ignores later calls
+    // until the React host activity is destroyed, so a second MainActivity
+    // (recreate before JS loaded, NEW_TASK|CLEAR_TASK launch...) gets no theme
+    // switch and no system-splash remover. Do both here on every create; on a
+    // first launch init has already done exactly the same.
     RNBootSplash.init(this, R.style.BootTheme);
+    setTheme(R.style.AppTheme);
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      getSplashScreen().setOnExitAnimationListener(view -> view.remove());
+    }
     // Pass null: react-native-screens fragments cannot be restored from saved
     // state (IllegalStateException on relaunch after process death); RN rebuilds
     // the UI from scratch instead.
