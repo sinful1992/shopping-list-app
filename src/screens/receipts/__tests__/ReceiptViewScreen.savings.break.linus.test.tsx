@@ -5,7 +5,7 @@
  * line (or in a Savings block), in £, so lines + savings = total.
  */
 import React from 'react';
-import { Image, Text } from 'react-native';
+import { Text } from 'react-native';
 import { act, create, ReactTestInstance, ReactTestRenderer } from 'react-test-renderer';
 import type { ReceiptData } from '../../../models/types';
 import ReceiptViewScreen from '../ReceiptViewScreen';
@@ -62,7 +62,6 @@ async function render(receipt: Partial<ReceiptData>, total: number, currency = '
 
 const textOf = (node: ReactTestInstance): string =>
   node.children.map(c => (typeof c === 'string' ? c : textOf(c))).join('');
-const allText = (r: ReactTestRenderer) => r.root.findAll(n => n.type === Text).map(textOf);
 const byTestId = (r: ReactTestRenderer, id: string) =>
   r.root.findAll(n => n.props.testID === id && typeof n.type !== 'string' && n.type !== Text);
 
