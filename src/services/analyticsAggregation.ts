@@ -348,7 +348,10 @@ export function buildAnalyticsSummary(
   // Against the itemised total, not the receipt total: the two are different
   // numbers (receipts carry unitemised spend), and dividing by the wrong one
   // gave a breakdown that did not add up to 100%.
+  // A category whose spend scaled to nothing (a £0.00 or refunded trip) is
+  // not shown as a "£0.00 0%" row.
   const categoryBreakdown: CategorySpending[] = Object.entries(categoryData)
+    .filter(([, data]) => data.total >= 0.005)
     .map(([category, data]) => ({
       category,
       totalSpent: data.total,

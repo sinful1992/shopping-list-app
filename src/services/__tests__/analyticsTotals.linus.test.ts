@@ -76,7 +76,7 @@ describe('Analytics totals agree (task 248 A7)', () => {
     expect(s.totalSpent).toBe(0);
     expect(sumCats(s)).toBe(0);
     expect(s.savingsTotal).toBeCloseTo(2, 5);
-    s.categoryBreakdown.forEach(c => expect(Number.isFinite(c.percentage)).toBe(true));
+    expect(s.categoryBreakdown).toEqual([]); // no "Dairy £0.00 0%" row (ada #18025)
   });
 
   it('a negative receipt total (refund) is treated as £0 for the ring', () => {
