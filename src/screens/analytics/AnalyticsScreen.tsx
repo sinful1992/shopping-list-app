@@ -40,7 +40,8 @@ const PieCenterLabel = ({ totalSpent, containerStyle, totalStyle, labelStyle }: 
   labelStyle: TextStyle;
 }) => (
   <View style={containerStyle}>
-    <Text style={totalStyle}>£{totalSpent.toFixed(0)}</Text>
+    {/* Pence, the same figure as TOTAL SPENT below: "£146" next to "£145.68" read as two totals (task 248 A7). */}
+    <Text style={totalStyle} numberOfLines={1} adjustsFontSizeToFit>{formatGBP(totalSpent)}</Text>
     <Text style={labelStyle}>total</Text>
   </View>
 );
@@ -235,8 +236,13 @@ const AnalyticsScreen = () => {
     // something else entirely — categories past the sixth were dropped, and
     // receipts carry spend no item accounts for. One "Other" slice absorbs
     // both, so the ring and the figure inside it are the same number.
+    //
+    // The total is the period's spend, never the larger of it and the slices:
+    // the slices are scaled per trip to what was paid (analyticsAggregation,
+    // task 248 A7), so they can't exceed it. Taking the larger showed a £159
+    // ring beside "Total spent £145.68".
     const shownSum = shown.reduce((sum, cat) => sum + cat.totalSpent, 0);
-    const total = Math.max(analytics?.totalSpent ?? 0, shownSum);
+    const total = analytics?.totalSpent ?? 0;
     const remainder = total - shownSum;
     // Below a penny it is float noise, not a category.
     if (remainder >= 0.01) {
@@ -399,7 +405,11 @@ const AnalyticsScreen = () => {
       {/* Category breakdown */}
       <View>
         <Text style={styles.cardTitle}>Spending by Category</Text>
-        <Text style={styles.cardSub}>What you spend most on</Text>
+        <Text style={styles.cardSub}>
+          {(analytics?.savingsTotal ?? 0) >= 0.01
+            ? `What you spend most on, after ${formatGBP(analytics!.savingsTotal)} of till savings`
+            : 'What you spend most on'}
+        </Text>
         {categoryPieData.length > 0 ? (
           <View style={styles.pieWrapper}>
             <PieChart
@@ -430,7 +440,7 @@ const AnalyticsScreen = () => {
                       {item.text}
                     </Text>
                     <Text style={styles.legendValue}>
-                      £{item.value.toFixed(0)}
+                      {formatGBP(item.value)}
                     </Text>
                   </View>
                 );

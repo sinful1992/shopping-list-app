@@ -1,5 +1,6 @@
 import { Item, ShoppingList } from '../models/types';
 import { itemGroupKey } from '../utils/itemGrouping';
+import { guessCategoryFromName } from './CategoryService';
 
 /**
  * Pure aggregation behind AnalyticsService.
@@ -55,10 +56,21 @@ export interface AnalyticsSummary {
   categoryBreakdown: CategorySpending[];
   /** Trip counts indexed by JS weekday, Sunday first. */
   tripsByWeekday: number[];
-  /** Spend that reached a priced, bought item — what categoryBreakdown sums to. */
+  /**
+   * Spend that reached a priced, bought item — what categoryBreakdown sums to.
+   * A trip whose lines add up to more than it cost (till savings, a predicted
+   * price above the real one) counts its lines scaled down to what was paid,
+   * so this never exceeds totalSpent.
+   */
   itemisedTotal: number;
   /** Receipt spend with no item behind it. Never negative. */
   unitemisedTotal: number;
+  /**
+   * How much the bought lines came to above what the trips cost, summed over
+   * trips: mostly till savings (Clubcard, multibuy) that the lines are printed
+   * before. Shown so the category ring can say why its lines were scaled.
+   */
+  savingsTotal: number;
 }
 
 export interface AggregationOptions {
@@ -220,6 +232,7 @@ export function buildAnalyticsSummary(
 
   let totalSpent = 0;
   let itemisedTotal = 0;
+  let savingsTotal = 0;
   let itemsPurchased = 0;
   const storeData: { [store: string]: { total: number; count: number } } = {};
   const categoryData: { [category: string]: { total: number; count: number } } = {};
@@ -260,12 +273,21 @@ export function buildAnalyticsSummary(
       trendData.set(bucketStart, { amount: listTotal, count: 1 });
     }
 
+    // Task 248 A7: Analytics showed "Total spent £145.68" beside a category
+    // ring of £159, because a receipt's lines are printed before its savings.
+    // The trip's lines are scaled to what it cost, so the ring and the total
+    // are one figure; the difference is reported as savingsTotal.
+    const linesSum = items.reduce((sum, item) => (wasBought(item) ? sum + lineTotal(item) : sum), 0);
+    const scale = linesSum > listTotal && linesSum > 0 ? Math.max(0, listTotal) / linesSum : 1;
+    if (scale < 1) savingsTotal += linesSum - Math.max(0, listTotal);
+
     for (const item of items) {
       if (!wasBought(item)) continue;
 
       const spent = lineTotal(item);
+      const paid = spent * scale;
       const units = item.unitQty ?? 1;
-      itemisedTotal += spent;
+      itemisedTotal += paid;
       itemsPurchased += 1;
 
       const key = itemGroupKey(item.name) || item.name.toLowerCase();
@@ -279,9 +301,11 @@ export function buildAnalyticsSummary(
       group.totalSpent += spent;
       group.spellings.set(item.name, (group.spellings.get(item.name) ?? 0) + 1);
 
-      const category = item.category || OTHER_CATEGORY;
+      // An item with no category (every receipt line before 1.56.28 — task 248
+      // L3) is placed by its words for this view only; nothing is written back.
+      const category = item.category || guessCategoryFromName(item.name) || OTHER_CATEGORY;
       if (!categoryData[category]) categoryData[category] = { total: 0, count: 0 };
-      categoryData[category].total += spent;
+      categoryData[category].total += paid;
       categoryData[category].count += 1;
     }
   }
@@ -346,9 +370,10 @@ export function buildAnalyticsSummary(
     categoryBreakdown,
     tripsByWeekday,
     itemisedTotal,
-    // Clamped: till discounts and overshooting predicted prices both put the
-    // itemised sum above the receipt, and a negative slice renders as garbage.
+    // Lines are scaled per trip, so this is only ever float noise below zero;
+    // the clamp stays because a negative slice renders as garbage.
     unitemisedTotal: Math.max(0, totalSpent - itemisedTotal),
+    savingsTotal,
   };
 }
 
