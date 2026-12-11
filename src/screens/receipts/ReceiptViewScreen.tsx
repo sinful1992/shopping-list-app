@@ -29,6 +29,8 @@ import { useAdMob } from '../../contexts/AdMobContext';
 import { useRevenueCat } from '../../contexts/RevenueCatContext';
 import { formatDateTime } from '../../utils/date';
 import { formatLineQty } from '../../utils/receiptLinks';
+import { formatGBP } from '../../utils/money';
+import { savingsByLine } from './receiptSavings';
 import ReceiptCard, { ReceiptRule } from '../../components/ReceiptCard';
 
 type EditableReceipt = ReceiptData & {
@@ -71,6 +73,7 @@ const ReceiptViewScreen = () => {
   const [editing, setEditing] = useState(false);
   const [editedData, setEditedData] = useState<EditableReceipt | null>(null);
   const styles = useMemo(() => createStyles(theme), [theme]);
+  const savings = useMemo(() => savingsByLine(receiptData), [receiptData]);
   const needsReviewCount = useMemo(
     () => receiptData?.lineItems.filter(item => item.needsReview).length ?? 0,
     [receiptData],
@@ -365,8 +368,8 @@ const ReceiptViewScreen = () => {
               <View style={styles.lineItemsContainer}>
                 <Text style={styles.sectionTitle}>Items ({receiptData.lineItems.length})</Text>
                 {receiptData.lineItems.map((item, index) => (
+                  <React.Fragment key={index}>
                   <View
-                    key={index}
                     style={[styles.lineItem, item.needsReview && styles.lineItemNeedsReview]}
                   >
                     {editing ? (
@@ -424,10 +427,32 @@ const ReceiptViewScreen = () => {
                         <Text
                           style={[styles.itemPrice, item.needsReview && styles.itemTextNeedsReview]}
                         >
-                          {list?.currency || '£'}{item.price?.toFixed(2) || '0.00'}
+                          {formatGBP(item.price ?? 0)}
                         </Text>
                       </>
                     )}
+                  </View>
+                  {savings.byLine.get(index)?.map((saving, k) => (
+                    <View key={`s${k}`} style={styles.savingRow} testID={`receipt-line-saving-${index}-${k}`}>
+                      <Text style={styles.savingDescription}>{saving.description || 'Saving'}</Text>
+                      <Text style={styles.savingAmount}>{formatGBP(saving.amount)}</Text>
+                    </View>
+                  ))}
+                  </React.Fragment>
+                ))}
+              </View>
+            )}
+
+            {/* Savings printed apart from any one line (or scanned before
+                lines were recorded): listed before the total so the lines
+                and savings add up to what was paid. */}
+            {savings.unplaced.length > 0 && (
+              <View style={styles.lineItemsContainer}>
+                <Text style={styles.sectionTitle}>Savings</Text>
+                {savings.unplaced.map((saving, k) => (
+                  <View key={k} style={styles.savingRow} testID={`receipt-saving-${k}`}>
+                    <Text style={styles.savingDescription}>{saving.description || 'Saving'}</Text>
+                    <Text style={styles.savingAmount}>{formatGBP(saving.amount)}</Text>
                   </View>
                 ))}
               </View>
@@ -456,7 +481,7 @@ const ReceiptViewScreen = () => {
               ) : (
                 <Text style={styles.totalValue}>
                   {list?.totalAmount
-                    ? `${list.currency || '£'}${list.totalAmount.toFixed(2)}`
+                    ? formatGBP(list.totalAmount)
                     : 'N/A'}
                 </Text>
               )}
@@ -696,6 +721,28 @@ const createStyles = (theme: Theme) => StyleSheet.create({
   itemTextNeedsReview: {
     color: theme.accent.yellow,
     fontWeight: '600',
+  },
+  savingRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 4,
+    paddingLeft: 16,
+    gap: 10,
+  },
+  savingDescription: {
+    flex: 1,
+    fontSize: 12,
+    color: theme.text.secondary,
+    fontFamily: RECEIPT_FONT,
+  },
+  savingAmount: {
+    ...NUMERIC,
+    fontSize: 12,
+    fontWeight: '600',
+    color: theme.accent.orange,
+    minWidth: 60,
+    textAlign: 'right',
+    fontFamily: RECEIPT_FONT,
   },
   itemPrice: {
     ...NUMERIC,
