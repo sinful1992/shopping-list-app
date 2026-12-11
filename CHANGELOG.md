@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- 1.56.27: one money format, `formatGBP` in src/utils/money.ts: "£5.50", "-£0.75" for a saving, "£0.00" for a missing or broken amount (never "£NaN" or "-£0.00"), and a price like 1.005 rounds up as it reads. Screens that printed the receipt's currency code ("GBP5.50") use it from here on (task 248).
 - 1.56.26: startup logo guard (task 243): bootsplash 7.4.1 sets itself up once per process and ignores later calls, so a second MainActivity (recreate before the app's code loaded, a NEW_TASK|CLEAR_TASK launch) got no switch to the app theme and nothing removing Android 12's system splash. Every MainActivity create now does both itself; a first launch is unchanged (the library already did the same). Defensive fix: the stuck logo seen once on the emulator (task 242) was not reproduced; the skipped setup was, without a visible fault.
 
 ### Security
