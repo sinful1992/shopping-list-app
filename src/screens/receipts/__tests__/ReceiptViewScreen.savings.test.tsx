@@ -5,7 +5,7 @@
  * line (or in a Savings block), in £, so lines + savings = total.
  */
 import React from 'react';
-import { Text } from 'react-native';
+import { Image, Text } from 'react-native';
 import { act, create, ReactTestInstance, ReactTestRenderer } from 'react-test-renderer';
 import type { ReceiptData } from '../../../models/types';
 import ReceiptViewScreen from '../ReceiptViewScreen';
@@ -49,9 +49,9 @@ const LocalStorageManager = jest.requireMock('../../../services/LocalStorageMana
 const line = (description: string, price: number) =>
   ({ description, quantity: 1, unitPrice: price, price, vatCode: null });
 
-async function render(receipt: Partial<ReceiptData>, total: number, currency = 'GBP'): Promise<ReactTestRenderer> {
+async function render(receipt: Partial<ReceiptData>, total: number, currency = 'GBP', receiptUrl: string | null = null): Promise<ReactTestRenderer> {
   LocalStorageManager.getList.mockResolvedValue({
-    id: 'list-1', name: 'Tesco', receiptUrl: null, currency,
+    id: 'list-1', name: 'Tesco', receiptUrl, currency,
     merchantName: 'Tesco', purchaseDate: '05/12/2026', totalAmount: total,
   });
   LocalStorageManager.getReceiptData.mockResolvedValue({ discounts: [], ...receipt });
@@ -107,4 +107,17 @@ test('a receipt without savings shows no Savings block', async () => {
 test('an old receipt with no discounts field still renders', async () => {
   const r = await render({ lineItems: [line('Milk', 1.65)], discounts: undefined } as any, 1.65);
   expect(allText(r)).toContain('TOTAL');
+});
+
+// Task 248 A5: there is no Storage bucket, so a photo scanned on another
+// phone never arrives; the note said it would "once uploaded".
+test('a photo scanned on another phone: no promise that it will arrive', async () => {
+  const r = await render({ lineItems: [line('Milk', 1.65)] }, 1.65, 'GBP', '/data/user/0/app/cache/other.jpg');
+  await act(async () => { r.root.findByType(Image).props.onError(); });
+  const note = r.root.findAll(n => n.type === Text && n.props.testID === 'receipt-photo-elsewhere');
+  expect(note).toHaveLength(1);
+  const text = textOf(note[0]);
+  expect(text).toContain('only on the phone that scanned it');
+  expect(text).not.toMatch(/upload/i);
+  expect(allText(r).join('|')).not.toMatch(/once .*uploaded/i);
 });

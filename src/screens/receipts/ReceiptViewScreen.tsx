@@ -269,8 +269,8 @@ const ReceiptViewScreen = () => {
       )}
       {!receiptUrl && !!list?.receiptUrl && list.receiptUrl === missingImageRef.current
         && !isReceiptStoragePath(list.receiptUrl) && (
-        <Text style={styles.imageNote}>
-          The photo of this receipt is not on this phone. It shows here once the phone that scanned it has uploaded it.
+        <Text style={styles.imageNote} testID="receipt-photo-elsewhere">
+          The photo of this receipt is only on the phone that scanned it. The items and prices below are the same on every phone.
         </Text>
       )}
 

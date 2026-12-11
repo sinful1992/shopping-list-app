@@ -307,14 +307,12 @@ class ImageStorageManager {
           filePath: upload.filePath,
           error: 'Max retries exceeded',
         });
-        // Dropping it would leave the list on a path into this phone's
-        // cache, which no other device can load. It stays queued for the
-        // next reconnect or start, reported once.
-        if (upload.retryCount === ImageStorageManager.MAX_RETRIES) {
-          this.report(error, 'ImageStorageManager upload out of retries');
-          upload.retryCount++;
-          await this.updateQueueItem(upload);
-        }
+        // Out of retries: given up, reported once. Kept queued, it was sent
+        // again on every app start for good, and with no Storage bucket for
+        // receipts every send fails (task 248 L2). The list keeps what it
+        // showed: this phone's capture, or the photo it replaced.
+        this.report(error, 'ImageStorageManager upload out of retries');
+        await this.removeFromQueue(upload.id);
       }
     }
 
