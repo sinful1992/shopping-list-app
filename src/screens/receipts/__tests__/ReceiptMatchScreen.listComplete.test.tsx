@@ -42,6 +42,7 @@ jest.mock('../../../contexts/UserContext', () => {
 jest.mock('../../../services/ShoppingListManager', () => ({
   __esModule: true,
   default: {
+    carriedListName: jest.fn((name: string) => `Fri, 11 Dec 2026 (from ${name})`),
     getListById: jest.fn(),
     deleteList: jest.fn(),
     updateList: jest.fn(),
@@ -189,7 +190,9 @@ describe('a receipt scanned on a list', () => {
     await press(renderer, APPLY);
     await choose('Partial Shop');
     expect(ShoppingListManager.completeFromReceipt).toHaveBeenCalledWith('list-1', 'user-1', 1);
-    expect(ShoppingListManager.createList).toHaveBeenCalledWith('Weekly shop', 'user-1', 'fam-1', expect.anything());
+    // task 248 L5: the carried list gets today's date, not the old name alone.
+    expect(ShoppingListManager.carriedListName).toHaveBeenCalledWith('Weekly shop');
+    expect(ShoppingListManager.createList).toHaveBeenCalledWith('Fri, 11 Dec 2026 (from Weekly shop)', 'user-1', 'fam-1', expect.anything());
     expect(ItemManager.addItemsBatch).toHaveBeenCalledWith(
       'list-2',
       [{ name: 'Eggs', quantity: '12', price: undefined, unitQty: 2, category: 'Dairy', isUrgent: false }],

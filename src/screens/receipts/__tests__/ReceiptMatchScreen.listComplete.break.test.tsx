@@ -47,6 +47,7 @@ jest.mock('../../../contexts/UserContext', () => {
 jest.mock('../../../services/ShoppingListManager', () => ({
   __esModule: true,
   default: {
+    carriedListName: jest.fn((name: string) => `Fri, 11 Dec 2026 (from ${name})`),
     getListById: jest.fn(),
     deleteList: jest.fn(),
     updateList: jest.fn(),

@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- 1.56.35: Partial Shop from the receipt match screen also names the new list with carriedListName (today's date, then the old name), like the list screen's Partial Shop (task 248 L5).
 - 1.56.34: merges linus's 1.56.30 (Partial Shop list name) into the task 248 branch.
 - 1.56.33: Apply on the receipt match screen files each new line with suggestReceiptCategory (task 248 L3): the family's category for that name, else one guessed from its words, instead of only an exact name the family typed before. A failing guess still adds the line, uncategorised.
 - 1.56.32: merges the two task 248 branches. Built in parallel, both used 1.56.28 and 1.56.29: ada's 1.56.28-1.56.31 are the receipt-screen fixes and the ConnectorGrants test, linus's 1.56.28-1.56.29 the £ format and receipt categories.

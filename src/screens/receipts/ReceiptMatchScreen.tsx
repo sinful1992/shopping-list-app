@@ -392,7 +392,10 @@ const ReceiptMatchScreen = () => {
     }
     try {
       if (!user || !shoppingList) throw new Error('User not authenticated');
-      const newList = await ShoppingListManager.createList(shoppingList.name, user.uid, shoppingList.familyGroupId, user);
+      // Today's date in the name: a carried list kept the old name, so a
+      // list made on 28 Nov read "Mon, 23 Nov" and looked long done (L5).
+      const newList = await ShoppingListManager.createList(
+        ShoppingListManager.carriedListName(shoppingList.name), user.uid, shoppingList.familyGroupId, user);
       await ItemManager.addItemsBatch(
         newList.id,
         unchecked.map(carryOverFields),
