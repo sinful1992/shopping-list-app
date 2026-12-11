@@ -457,13 +457,13 @@ const ReceiptMatchScreen = () => {
         .forEach(i => ItemManager.recordPurchase(i, !itemsById.get(i.id)?.checked));
       if (newItems.length > 0 && !done.added) {
         if (!userId) throw new Error('User not authenticated');
-        // Filed under the category the family usually gives that name, the
-        // way an item added from Frequently Bought is.
-        const familyGroupId = shoppingList?.familyGroupId;
+        // Filed under the category the family usually gives that name, else
+        // one guessed from its words: a receipt name ("Old Mout Cider Kiwi &
+        // Lime 500ml") is rarely one the family typed (task 248 L3). A new
+        // line matched no list item, so there is no item category to take.
+        const familyGroupId = shoppingList?.familyGroupId ?? '';
         const categories = await Promise.all(newItems.map(n =>
-          familyGroupId
-            ? CategoryHistoryService.getSuggestedCategory(familyGroupId, n.name).catch(() => null)
-            : Promise.resolve(null)));
+          CategoryHistoryService.suggestReceiptCategory(familyGroupId, n.name).catch(() => null)));
         const added = await ItemManager.addItemsBatch(
           listId,
           newItems.map(({ name, price, unitQty, checked }, i) => ({

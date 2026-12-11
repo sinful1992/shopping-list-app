@@ -65,7 +65,7 @@ jest.mock('../../../services/NotificationManager', () => ({
 jest.mock('../../../services/CrashReporting', () => ({ __esModule: true, default: { recordError: jest.fn(), log: jest.fn() } }));
 jest.mock('../../../services/CategoryHistoryService', () => ({
   __esModule: true,
-  default: { getSuggestedCategory: jest.fn(async () => null) },
+  default: { suggestReceiptCategory: jest.fn(async () => null) },
 }));
 jest.mock('../../../services/LocalStorageManager', () => ({
   __esModule: true,
@@ -247,6 +247,30 @@ describe('a receipt scanned on a list', () => {
     expect(ItemManager.addItemsBatch).toHaveBeenCalledTimes(1);
     expect(ItemManager.recordPurchase).toHaveBeenCalledTimes(1);
     expect(ShoppingListManager.completeFromReceipt).toHaveBeenCalledTimes(2);
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+  });
+
+  // task 248 L3: a new line only got a category when the family had typed
+  // that exact name before, so nearly all receipt spend showed as "Other".
+  test('a line added from the receipt is filed by suggestReceiptCategory', async () => {
+    const CategoryHistoryService = jest.requireMock('../../../services/CategoryHistoryService').default;
+    CategoryHistoryService.suggestReceiptCategory.mockResolvedValueOnce('Dairy');
+    route.params = { listId: 'list-1', autoAddAll: true };
+    ItemManager.addItemsBatch.mockResolvedValue([{ ...milk, id: 'new-1', checked: true }]);
+    const renderer = await render([], []);
+    await press(renderer, APPLY);
+    expect(CategoryHistoryService.suggestReceiptCategory).toHaveBeenCalledWith('fam-1', 'Milk 2L');
+    expect(ItemManager.addItemsBatch.mock.calls[0][1]).toEqual([expect.objectContaining({ name: 'Milk 2L', category: 'Dairy' })]);
+  });
+
+  test('a failing category guess still adds the line, uncategorised', async () => {
+    const CategoryHistoryService = jest.requireMock('../../../services/CategoryHistoryService').default;
+    CategoryHistoryService.suggestReceiptCategory.mockRejectedValueOnce(new Error('db'));
+    route.params = { listId: 'list-1', autoAddAll: true };
+    ItemManager.addItemsBatch.mockResolvedValue([{ ...milk, id: 'new-1', checked: true }]);
+    const renderer = await render([], []);
+    await press(renderer, APPLY);
+    expect(ItemManager.addItemsBatch.mock.calls[0][1]).toEqual([expect.objectContaining({ name: 'Milk 2L', category: null })]);
     expect(navigation.goBack).toHaveBeenCalledTimes(1);
   });
 

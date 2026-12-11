@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- 1.56.33: Apply on the receipt match screen files each new line with suggestReceiptCategory (task 248 L3): the family's category for that name, else one guessed from its words, instead of only an exact name the family typed before. A failing guess still adds the line, uncategorised.
 - 1.56.32: merges the two task 248 branches. Built in parallel, both used 1.56.28 and 1.56.29: ada's 1.56.28-1.56.31 are the receipt-screen fixes and the ConnectorGrants test, linus's 1.56.28-1.56.29 the £ format and receipt categories.
 - 1.56.31: receipt photos stop being re-sent forever (task 248 L2/A5). There is no Storage bucket for receipt photos, so every upload failed and a capture out of its 5 retries stayed queued and was sent again on every app start. Now it is given up after its last retry (reported once); the list keeps the photo it showed. Receipt Details no longer promises a photo from another phone will arrive "once uploaded": it says the photo is only on the phone that scanned it, and the items and prices are the same on every phone.
 - 1.56.30: Receipt Details adds up (task 248 A6). Savings read from the receipt (Clubcard prices, multibuys, coupons) now show under the line they were printed under, or in a Savings block before TOTAL when they belong to no line, so the lines and savings add up to what was paid. Line prices, savings and the total use formatGBP ("£5.50", never "GBP5.50").
