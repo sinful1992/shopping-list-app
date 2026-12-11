@@ -33,6 +33,9 @@ import { formatGBP } from '../../utils/money';
 
 const screenWidth = Dimensions.get('window').width;
 
+/** The ring's last slice when its categories don't all fit (task 248). */
+export const EVERYTHING_ELSE = 'Everything else';
+
 const PieCenterLabel = ({ totalSpent, containerStyle, totalStyle, labelStyle }: {
   totalSpent: number;
   containerStyle: ViewStyle;
@@ -214,7 +217,8 @@ const AnalyticsScreen = () => {
     //
     // Six, not five: splitting Pantry and Beverages spread spend that used to
     // land in one slice across several, and a top-five cut started hiding most
-    // of the basket. Six is every accent the theme has — going wider means new
+    // of the basket (five named plus a grey "Everything else" when more
+    // categories than that have spend). Six is every accent the theme has — going wider means new
     // tokens in both palettes, which belongs with the palette work in
     // docs/DESIGN_AUDIT.md, not here.
     const PIE_COLORS = [
@@ -225,18 +229,22 @@ const AnalyticsScreen = () => {
       theme.accent.red,
       theme.accent.yellow,
     ];
-    const shown = categories.slice(0, PIE_COLORS.length);
+    // The real "Other" (uncategorised spend) is never one of the named
+    // slices: folding the 7th category onward into it showed "Other £57" on a
+    // month where uncategorised spend was £9, the very complaint task 248
+    // fixed. When everything fits, the named slices are followed by "Other";
+    // when it doesn't, the top five are, and one grey "Everything else"
+    // slice holds the real Other, the smaller categories and any receipt
+    // spend no item accounts for.
+    const named = categories.filter(cat => cat.category !== OTHER_CATEGORY);
+    const fits = named.length <= PIE_COLORS.length;
+    const shown = fits ? named : named.slice(0, PIE_COLORS.length - 1);
     const data = shown.map((cat, i) => ({
       value: cat.totalSpent,
       text: cat.category,
       color: PIE_COLORS[i] || theme.text.tertiary,
     }));
 
-    // The centre used to print the period total while the slices summed to
-    // something else entirely — categories past the sixth were dropped, and
-    // receipts carry spend no item accounts for. One "Other" slice absorbs
-    // both, so the ring and the figure inside it are the same number.
-    //
     // The total is the period's spend, never the larger of it and the slices:
     // the slices are scaled per trip to what was paid (analyticsAggregation,
     // task 248 A7), so they can't exceed it. Taking the larger showed a £159
@@ -244,15 +252,13 @@ const AnalyticsScreen = () => {
     const shownSum = shown.reduce((sum, cat) => sum + cat.totalSpent, 0);
     const total = analytics?.totalSpent ?? 0;
     const remainder = total - shownSum;
-    // Below a penny it is float noise, not a category.
+    // Below a penny it is float noise, not a slice.
     if (remainder >= 0.01) {
-      // "Other" is also a real category — it is where an uncategorised item
-      // lands — so appending a second slice by that name gave the ring two
-      // identical legend rows and React two children with the same key. The
-      // remainder joins the slice that is already there.
-      const existing = data.find(slice => slice.text === OTHER_CATEGORY);
-      if (existing) existing.value += remainder;
-      else data.push({ value: remainder, text: OTHER_CATEGORY, color: theme.text.tertiary });
+      data.push({
+        value: remainder,
+        text: fits ? OTHER_CATEGORY : EVERYTHING_ELSE,
+        color: theme.text.tertiary,
+      });
     }
     return { categoryPieData: data, pieTotal: total };
   }, [analytics?.categoryBreakdown, analytics?.totalSpent, theme]);

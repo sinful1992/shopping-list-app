@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- 1.56.49: the Analytics category ring no longer shows "Other" swollen by smaller categories (task 248, found on the emulator: "Other £57.20" for a month with about £9 uncategorised). Up to six named categories are shown, then "Other"; with more than that, the top five and one grey "Everything else" slice.
 - 1.56.41: Analytics no longer lists a category at £0.00 (0 %) when its only spend was on a trip that cost nothing (task 248, ada's review).
 - 1.56.31: review fixes for 1.56.27–1.56.29 (task 248). formatGBP shows an amount stored as text ("50") as £50.00 instead of £0.00, as "£" + the value did before. The Analytics subtitle says the ring is scaled to what was paid and by how much, rather than calling the whole gap till savings: a predicted price above the real one lands in it too.
 - 1.56.30: a Partial Shop's new list is named for the day it was made (task 248). It copied the old list's name, so a list made on Sat 28 Nov was called "Mon, 23 Nov 2026" and looked five days older than it was. It is now "Sat, 28 Nov 2026 (from Mon, 23 Nov 2026)"; a second carry keeps the first date instead of nesting, a same-day carry keeps the plain name, and a name the family typed ("Christmas") is left alone. `carriedListName` in ShoppingListManager; the receipt screen's Partial Shop uses it too.
