@@ -57,7 +57,7 @@ it('ring centre = TOTAL SPENT = £16.91, slices sum to it, savings named, no "Ot
   const all = texts(r);
   expect(all.filter(t => t === '£16.91').length).toBeGreaterThanOrEqual(2); // centre + TOTAL SPENT
   expect(all).not.toContain('£17');
-  expect(all.some(t => t.includes('after £2.98 of till savings'))).toBe(true);
+  expect(all.some(t => t.includes('(£2.98 under the item prices)'))).toBe(true);
   const slices = mockPie.props.data as Array<{ value: number; text: string }>;
   expect(slices.reduce((a, s) => a + s.value, 0)).toBeCloseTo(16.91, 2);
   expect(slices.map(s => s.text)).not.toContain('Other');

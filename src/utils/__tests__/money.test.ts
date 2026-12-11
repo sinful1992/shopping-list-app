@@ -24,6 +24,11 @@ describe('formatGBP', () => {
 
   it('copes with a non-number from loose data', () => {
     expect(formatGBP(undefined as unknown as number)).toBe('£0.00');
-    expect(formatGBP('3' as unknown as number)).toBe('£0.00');
+    expect(formatGBP('3' as unknown as number)).toBe('£3.00');
+    expect(formatGBP(' 50 ' as unknown as number)).toBe('£50.00');
+    expect(formatGBP('-0.75' as unknown as number)).toBe('-£0.75');
+    expect(formatGBP('abc' as unknown as number)).toBe('£0.00');
+    expect(formatGBP('' as unknown as number)).toBe('£0.00');
+    expect(formatGBP(null as unknown as number)).toBe('£0.00');
   });
 });
