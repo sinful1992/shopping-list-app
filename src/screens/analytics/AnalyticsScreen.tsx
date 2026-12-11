@@ -29,6 +29,7 @@ import ErrorBoundary from '../../components/ErrorBoundary';
 import ItemStoreComparison from './ItemStoreComparison';
 import VolatileItemsChart from './VolatileItemsChart';
 import SmartSavingsCard from './SmartSavingsCard';
+import { formatGBP } from '../../utils/money';
 
 const screenWidth = Dimensions.get('window').width;
 
@@ -149,7 +150,7 @@ const AnalyticsScreen = () => {
     })();
   }, [user?.familyGroupId]);
 
-  const fmt = (n: number) => `£${n.toFixed(2)}`;
+  const fmt = formatGBP;
   const plural = (count: number, word: string) => (count === 1 ? word : `${word}s`);
   // The bucket is keyed 'Unknown' so the breakdown still sums to the period
   // total, but it sat at the top of the list reading like a shop called

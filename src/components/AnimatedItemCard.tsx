@@ -5,6 +5,7 @@ import { RADIUS, NUMERIC } from '../styles/theme';
 import { useTheme } from '../contexts/ThemeContext';
 import CategoryService from '../services/CategoryService';
 import Icon from 'react-native-vector-icons/Ionicons';
+import { formatGBP } from '../utils/money';
 
 const VOLUME_UNITS = ['ml', 'L'];
 
@@ -361,7 +362,7 @@ const AnimatedItemCard: React.FC<AnimatedItemCardProps> = ({
           {showSuggestion && suggestion && !displayChecked && (
             <View style={cardStyles.suggestionRow}>
               <Text style={cardStyles.suggestionText}>
-                <Icon name="bulb-outline" size={12} color={theme.accent.yellow} /> £{(suggestion.bestPrice * qty).toFixed(2)} at {suggestion.bestStore} (save £{(suggestion.savings * qty).toFixed(2)})
+                <Icon name="bulb-outline" size={12} color={theme.accent.yellow} /> {formatGBP(suggestion.bestPrice * qty)} at {suggestion.bestStore} (save {formatGBP(suggestion.savings * qty)})
               </Text>
             </View>
           )}
@@ -374,7 +375,7 @@ const AnimatedItemCard: React.FC<AnimatedItemCardProps> = ({
         disabled={isListLocked}
         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         accessibilityRole="button"
-        accessibilityLabel={`Edit price of ${item.name}, currently ${isPredicted ? 'estimated ' : ''}£${totalPrice.toFixed(2)}`}
+        accessibilityLabel={`Edit price of ${item.name}, currently ${isPredicted ? 'estimated ' : ''}${formatGBP(totalPrice)}`}
       >
         <Text
           style={[
@@ -383,7 +384,7 @@ const AnimatedItemCard: React.FC<AnimatedItemCardProps> = ({
             displayChecked && cardStyles.itemPriceChecked
           ]}
         >
-          {isPredicted ? '~' : ''}£{totalPrice.toFixed(2)}
+          {isPredicted ? '~' : ''}{formatGBP(totalPrice)}
         </Text>
       </TouchableOpacity>
 

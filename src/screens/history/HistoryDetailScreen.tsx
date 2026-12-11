@@ -29,6 +29,7 @@ import PriceEditModal from '../../components/PriceEditModal';
 import PriceHistoryModal from '../../components/PriceHistoryModal';
 import { calculateShoppingStats } from '../../utils/shoppingStats';
 import Icon from 'react-native-vector-icons/Ionicons';
+import { formatGBP } from '../../utils/money';
 
 // A receipt push is sent as soon as the scanning phone completes the trip
 // locally, so the list can reach Firebase a moment after the push does.
@@ -366,10 +367,9 @@ const HistoryDetailScreen = () => {
           <Text style={styles.listDate}>Still syncing: this trip's checkout hasn't reached this phone yet.</Text>
         )}
         <Text style={styles.totalAmount}>
-          Total: £{(list.totalAmount && list.totalAmount > 0
+          Total: {formatGBP(list.totalAmount && list.totalAmount > 0
             ? list.totalAmount
-            : calculatedTotal
-          ).toFixed(2)}
+            : calculatedTotal)}
         </Text>
       </View>
 
@@ -408,7 +408,7 @@ const HistoryDetailScreen = () => {
                           <View style={styles.priceRow}>
                             {hasPrice ? (
                               <Text style={[styles.itemPrice, styles.itemPriceNotPurchased]}>
-                                £{item.price!.toFixed(2)}
+                                {formatGBP(item.price!)}
                               </Text>
                             ) : (
                               writable && <Text style={styles.addPricePrompt}>+ set price</Text>
@@ -456,7 +456,7 @@ const HistoryDetailScreen = () => {
                       <View style={styles.priceRow}>
                         {hasPrice ? (
                           <Text style={styles.itemPrice}>
-                            £{item.price!.toFixed(2)}
+                            {formatGBP(item.price!)}
                           </Text>
                         ) : (
                           writable && <Text style={styles.addPricePrompt}>+ set price</Text>

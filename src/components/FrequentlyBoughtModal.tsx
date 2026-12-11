@@ -17,6 +17,7 @@ import type { Theme } from '../styles/theme';
 import { useTheme } from '../contexts/ThemeContext';
 import Icon from 'react-native-vector-icons/Ionicons';
 import { useBottomInset } from '../hooks/useBottomInset';
+import { formatGBP } from '../utils/money';
 
 interface FrequentlyBoughtModalProps {
   visible: boolean;
@@ -128,7 +129,7 @@ const FrequentlyBoughtModal: React.FC<FrequentlyBoughtModalProps> = ({
                     <Text style={styles.itemName}>{item.name}</Text>
                     <View style={styles.itemStats}>
                       <Text style={styles.itemCount}>Bought {item.purchaseCount} times</Text>
-                      <Text style={styles.itemPrice}>£{item.averagePrice.toFixed(2)}</Text>
+                      <Text style={styles.itemPrice}>{formatGBP(item.averagePrice)}</Text>
                     </View>
                   </View>
                   <TouchableOpacity
