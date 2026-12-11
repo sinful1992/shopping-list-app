@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- 1.56.50: merges linus's 1.56.49 (Analytics ring: Everything else) into the task 248 branch.
+- 1.56.49: the Analytics category ring no longer shows "Other" swollen by smaller categories (task 248, found on the emulator: "Other £57.20" for a month with about £9 uncategorised). Up to six named categories are shown, then "Other"; with more than that, the top five and one grey "Everything else" slice.
 - 1.56.48: a saving under its line reads "Saving" when the receipt named it after the line itself (or not at all), instead of repeating the item name like a second item (task 248, seen on the emulator). Real names such as "Clubcard Price" are kept.
 - 1.56.47: the scan preview and the receipt match screen show money as £ (formatGBP), not the OCR's currency code: a gallery pick on the emulator showed "Total GBP3.22" (task 248 A8). The now unused currency props are removed.
 - 1.56.44: merges linus's zero-total category fix (his 1.56.41, listed here as 1.56.43 so no version appears twice).
