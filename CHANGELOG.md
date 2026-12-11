@@ -13,6 +13,7 @@ All notable changes to this project will be documented in this file.
 - 1.56.18: dependency audit is clean for the app's production packages (was 13 high): a newer networking library version is pinned for the Firebase JavaScript SDK's server-side code, which the app itself never loads (task 241).
 
 ### Tests
+- 1.56.28: tests only — ConnectorGrants 'refuses empty base' passed undefined, which takes the default SUPABASE_URL inlined from the local .env, so it failed on any machine with a .env (task 248); now passes null.
 - 1.56.17: tests only — drag-to-reorder wiring of a category list pinned for the React Native 0.88 / gesture-handler 3 upgrade: 250 ms long-press drag, one gesture object across re-renders, the order passed up comes from the library's own reorderItems (up, down, first, last, same place), fields kept, no drag on a locked list (task 241). CategoryItemList.reorder.linus (10), passes on 1.56.11 and 1.56.16.
 
 ### Changed

@@ -213,7 +213,7 @@ describe('grantScopesUrl / consentOrigin', () => {
   });
   it('refuses empty, http and pathy base URLs', () => {
     expect(grantScopesUrl('')).toBeNull();
-    expect(grantScopesUrl(undefined as unknown as string)).toBeNull();
+    expect(grantScopesUrl(null as unknown as string)).toBeNull();
     expect(grantScopesUrl('http://ref.supabase.co')).toBeNull();
     expect(grantScopesUrl('https://ref.supabase.co/x')).toBeNull();
     expect(grantScopesUrl('https://a b')).toBeNull();
