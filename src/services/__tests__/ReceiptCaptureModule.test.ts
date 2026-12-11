@@ -1,5 +1,5 @@
 /**
- * ReceiptCaptureModule: camera permission, the document scanner and the
+ * ReceiptCaptureModule: the document scanner (no camera ask of its own) and the
  * gallery pick behind "Scan receipt". Was 0 % covered (Fable audit task 137).
  */
 const mockScan = jest.fn();
@@ -24,29 +24,6 @@ beforeEach(() => {
 });
 afterEach(() => jest.restoreAllMocks());
 
-describe('permissions', () => {
-  it('android asks for the camera and reports the answer', async () => {
-    expect(await ReceiptCaptureModule.requestCameraPermission()).toBe(true);
-    request.mockResolvedValue(PermissionsAndroid.RESULTS.DENIED as any);
-    expect(await ReceiptCaptureModule.requestCameraPermission()).toBe(false);
-    request.mockRejectedValue(new Error('x'));
-    expect(await ReceiptCaptureModule.requestCameraPermission()).toBe(false);
-  });
-
-  it('android check; a failing check is false', async () => {
-    expect(await ReceiptCaptureModule.hasCameraPermission()).toBe(true);
-    check.mockRejectedValue(new Error('x'));
-    expect(await ReceiptCaptureModule.hasCameraPermission()).toBe(false);
-  });
-
-  it('iOS needs no prompt here', async () => {
-    Object.defineProperty(Platform, 'OS', { configurable: true, get: () => 'ios' });
-    expect(await ReceiptCaptureModule.hasCameraPermission()).toBe(true);
-    expect(await ReceiptCaptureModule.requestCameraPermission()).toBe(true);
-    expect(check).not.toHaveBeenCalled();
-  });
-});
-
 describe('captureReceipt', () => {
   it('scans one page at quality 92 and strips file://', async () => {
     expect(await ReceiptCaptureModule.captureReceipt()).toEqual(ok('/data/scan1.jpg'));
@@ -58,13 +35,12 @@ describe('captureReceipt', () => {
     expect(await ReceiptCaptureModule.captureReceipt()).toEqual(ok('content://media/1'));
   });
 
-  it('no permission: asks; denied stops before the scanner', async () => {
+  it('never asks for the camera: the scanner uses Play services\' permission (task 248 A4)', async () => {
     check.mockResolvedValue(false);
     request.mockResolvedValue(PermissionsAndroid.RESULTS.DENIED as any);
-    expect(await ReceiptCaptureModule.captureReceipt()).toEqual(fail('Camera permission denied', false));
-    expect(mockScan).not.toHaveBeenCalled();
-    request.mockResolvedValue(PermissionsAndroid.RESULTS.GRANTED as any);
-    expect((await ReceiptCaptureModule.captureReceipt()).success).toBe(true);
+    expect(await ReceiptCaptureModule.captureReceipt()).toEqual(ok('/data/scan1.jpg'));
+    expect(request).not.toHaveBeenCalled();
+    expect(mockScan).toHaveBeenCalledTimes(1);
   });
 
   it('cancel, or no pages: cancelled, no error', async () => {
