@@ -33,6 +33,7 @@ import { useUser } from '../../contexts/UserContext';
 import { matchReceiptToList, receiptAliasKey, withLineEdit } from '../../utils/receiptMatcher';
 import { stripRetailer } from '../../utils/stripRetailer';
 import { carryOverFields } from '../../utils/carryOver';
+import { formatGBP } from '../../utils/money';
 import LocalStorageManager from '../../services/LocalStorageManager';
 import {
   discountsByLine, formatLineQty, groupLinesByItem, netLines, newItemFromLine, planItemUpdates, priceFromLines, unitQtyFromLines,
@@ -76,7 +77,6 @@ const ReceiptMatchScreen = () => {
   const [skipping, setSkipping] = useState(false);
   const [receiptData, setReceiptData] = useState<ReceiptData | null>(null);
   const [shoppingList, setShoppingList] = useState<ShoppingList | null>(null);
-  const [currency, setCurrency] = useState('£');
   const [listItems, setListItems] = useState<Item[]>([]);
   // Lines the matcher can act on: both a price and a description were read.
   const [actionable, setActionable] = useState<Set<number>>(new Set());
@@ -116,7 +116,6 @@ const ReceiptMatchScreen = () => {
         }
         setReceiptData(list.receiptData);
         setShoppingList(list);
-        setCurrency(list.currency || '£');
         setListItems(items);
 
         if (list.receiptData?.lineItems?.length) {
@@ -724,7 +723,6 @@ const ReceiptMatchScreen = () => {
                 key={index}
                 index={index}
                 item={item}
-                currency={currency}
                 link={link}
                 linkedItem={linkedItem}
                 siblingCount={siblingCount}
@@ -752,7 +750,7 @@ const ReceiptMatchScreen = () => {
             <Text style={styles.totalLabel}>TOTAL</Text>
             <Text style={styles.totalValue}>
               {shoppingList?.totalAmount != null
-                ? `${currency}${shoppingList.totalAmount.toFixed(2)}`
+                ? `${formatGBP(shoppingList.totalAmount)}`
                 : '—'}
             </Text>
           </View>
@@ -761,7 +759,7 @@ const ReceiptMatchScreen = () => {
             <View style={styles.totalRow}>
               <Text style={styles.savingsLabel}>SAVINGS</Text>
               <Text style={styles.savingsValue}>
-                {`-${currency}${Math.abs(totalSavings).toFixed(2)}`}
+                {`${formatGBP(-Math.abs(totalSavings))}`}
               </Text>
             </View>
           )}
@@ -771,7 +769,7 @@ const ReceiptMatchScreen = () => {
               about to be applied carry that error. */}
           {reconcileGap != null && (
             <Text style={styles.reconcileWarning}>
-              {`Lines come to ${currency}${linesPaid.toFixed(2)}, ${currency}${Math.abs(reconcileGap).toFixed(2)} `}
+              {`Lines come to ${formatGBP(linesPaid)}, ${formatGBP(Math.abs(reconcileGap))} `}
               {reconcileGap > 0 ? 'over' : 'under'}
               {' the total. Check the prices above against the paper.'}
             </Text>
@@ -818,7 +816,6 @@ const ReceiptMatchScreen = () => {
       <AssignPickerModal
         visible={pickerReceiptIndex != null}
         receiptItem={pickerReceiptIndex != null ? lineItems[pickerReceiptIndex] ?? null : null}
-        currency={currency}
         options={listItems}
         currentItemId={pickerLink?.listItemId ?? null}
         linesByItem={linesByItem}
@@ -833,7 +830,6 @@ const ReceiptMatchScreen = () => {
 
       <LinePickerModal
         item={slipPickerItemId != null ? itemsById.get(slipPickerItemId) ?? null : null}
-        currency={currency}
         lineItems={lineItems}
         actionable={actionable}
         links={links}
@@ -879,7 +875,6 @@ const ReceiptMatchScreen = () => {
 interface ReconciledLineProps {
   index: number;
   item: ReceiptLineItem;
-  currency: string;
   link: Link | null;
   linkedItem: Item | null;
   siblingCount: number;
@@ -914,7 +909,7 @@ interface ReconciledLineProps {
  * itself, which opens the picker on every line that can be matched.
  */
 const ReconciledLine = React.memo(({
-  index, item, currency, link, linkedItem, siblingCount, nextUnits, nextPrice, previousPrice, saving, isActionable, inToAdd,
+  index, item, link, linkedItem, siblingCount, nextUnits, nextPrice, previousPrice, saving, isActionable, inToAdd,
   editedName, onToggleLink, onToggleAdd, onNameChange, onPick, onCorrect,
   styles, theme,
 }: ReconciledLineProps) => {
@@ -955,9 +950,9 @@ const ReconciledLine = React.memo(({
           : '',
         siblingCount > 1 ? `${siblingCount} lines` : '',
         nextUnits != null && nextPrice != null
-          ? `×${nextUnits} at ${currency}${nextPrice.toFixed(2)}`
+          ? `×${nextUnits} at ${formatGBP(nextPrice)}`
           : '',
-        previousPrice != null ? `was ${currency}${previousPrice.toFixed(2)}` : '',
+        previousPrice != null ? `was ${formatGBP(previousPrice)}` : '',
       ].filter(Boolean).join('  ')
     : '';
 
@@ -976,7 +971,7 @@ const ReconciledLine = React.memo(({
           {item.description || '(unreadable line)'}
         </Text>
         <Text style={[styles.linePrice, ignored && styles.struck]}>
-          {price != null ? `${currency}${price.toFixed(2)}` : '—'}
+          {price != null ? `${formatGBP(price)}` : '—'}
         </Text>
       </View>
 
@@ -986,7 +981,7 @@ const ReconciledLine = React.memo(({
         </Text>
       ) : item.correctedFrom != null && price != null ? (
         <Text style={styles.lineCorrected} accessibilityRole="text">
-          {`Read as ${currency}${item.correctedFrom.toFixed(2)}, fixed by the receipt's total`}
+          {`Read as ${formatGBP(item.correctedFrom)}, fixed by the receipt's total`}
         </Text>
       ) : null}
 
@@ -994,7 +989,7 @@ const ReconciledLine = React.memo(({
         <View style={styles.lineTop}>
           <Text style={[styles.lineDesc, styles.lineSaving, ignored && styles.struck]}>Saving</Text>
           <Text style={[styles.linePrice, styles.lineSaving, ignored && styles.struck]}>
-            {`-${currency}${Math.abs(saving).toFixed(2)}`}
+            {`${formatGBP(-Math.abs(saving))}`}
           </Text>
         </View>
       )}
@@ -1082,7 +1077,6 @@ ReconciledLine.displayName = 'ReconciledLine';
 interface AssignPickerModalProps {
   visible: boolean;
   receiptItem: ReceiptLineItem | null;
-  currency: string;
   options: Item[];
   currentItemId: string | null;
   linesByItem: Map<string, number[]>;
@@ -1102,7 +1096,7 @@ interface AssignPickerModalProps {
  * with no line yet are listed first because they are the likely answer.
  */
 const AssignPickerModal: React.FC<AssignPickerModalProps> = ({
-  visible, receiptItem, currency, options, currentItemId, linesByItem, lineItems, pickerIndex,
+  visible, receiptItem, options, currentItemId, linesByItem, lineItems, pickerIndex,
   onPick, onRemove, onClose, styles, theme,
 }) => {
   const sorted = useMemo(() => {
@@ -1122,7 +1116,7 @@ const AssignPickerModal: React.FC<AssignPickerModalProps> = ({
           {receiptItem && (
             <Text style={styles.modalSubtitle} numberOfLines={2}>
               {receiptItem.description}
-              {receiptItem.price != null ? `  ·  ${currency}${receiptItem.price.toFixed(2)}` : ''}
+              {receiptItem.price != null ? `  ·  ${formatGBP(receiptItem.price)}` : ''}
             </Text>
           )}
         </View>
@@ -1176,7 +1170,6 @@ const AssignPickerModal: React.FC<AssignPickerModalProps> = ({
 
 interface LinePickerModalProps {
   item: Item | null;
-  currency: string;
   lineItems: ReceiptLineItem[];
   actionable: Set<number>;
   links: ReceiptLinks;
@@ -1195,7 +1188,7 @@ interface LinePickerModalProps {
  * goes back on the slip.
  */
 const LinePickerModal: React.FC<LinePickerModalProps> = ({
-  item, currency, lineItems, actionable, links, itemsById, onPick, onClose, styles, theme,
+  item, lineItems, actionable, links, itemsById, onPick, onClose, styles, theme,
 }) => {
   const sorted = useMemo(() => {
     const indices = lineItems.map((_, i) => i).filter(i => actionable.has(i));
@@ -1233,7 +1226,7 @@ const LinePickerModal: React.FC<LinePickerModalProps> = ({
                   <View style={styles.modalOptionBody}>
                     <Text style={styles.modalOptionText} numberOfLines={2}>
                       {line.description}
-                      {price != null ? `  ·  ${currency}${price.toFixed(2)}` : ''}
+                      {price != null ? `  ·  ${formatGBP(price)}` : ''}
                     </Text>
                     {owner && (
                       <Text style={styles.modalOptionNote} numberOfLines={1}>

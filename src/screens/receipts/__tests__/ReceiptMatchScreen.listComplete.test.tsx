@@ -5,6 +5,7 @@
  */
 import React from 'react';
 import { act, create, ReactTestInstance, ReactTestRenderer } from 'react-test-renderer';
+import { Text } from 'react-native';
 import type { ReceiptData } from '../../../models/types';
 import ReceiptMatchScreen from '../ReceiptMatchScreen';
 
@@ -348,4 +349,19 @@ describe('a receipt scanned on a list', () => {
     expect(ShoppingListManager.updateList).not.toHaveBeenCalledWith('list-1', expect.objectContaining({ status: 'completed' }));
     expect(ShoppingListManager.deleteList).not.toHaveBeenCalled();
   });
+});
+
+// task 248 A8: OCR stores the ISO code, so the match screen printed "GBP1.65".
+test('money on the match screen shows as £ even when the list currency is "GBP"', async () => {
+  ShoppingListManager.getListById.mockResolvedValue({
+    id: 'list-1', name: 'Weekly shop', familyGroupId: 'fam-1', currency: 'GBP',
+    merchantName: 'Tesco', totalAmount: 1.65, receiptData: receipt, status: 'active',
+    isLocked: true, lockedBy: 'user-1',
+  });
+  ItemManager.getItemsForList.mockResolvedValue([milk]);
+  let renderer!: ReactTestRenderer;
+  await act(async () => { renderer = create(<ReceiptMatchScreen />); });
+  const text = renderer.root.findAll(n => n.type === Text).map(textOf).join('|');
+  expect(text).not.toMatch(/GBP/);
+  expect(text).toContain('£1.65');
 });

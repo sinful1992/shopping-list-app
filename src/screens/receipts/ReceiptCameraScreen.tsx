@@ -305,7 +305,6 @@ const ReceiptCameraScreen = () => {
             totalAmount={ocrResult?.totalAmount}
             merchantName={ocrResult?.merchantName}
             purchaseDate={ocrResult?.purchaseDate}
-            currency={ocrResult?.currency}
             error={ocrError}
             onConfirm={handleConfirm}
             onRetake={handleRetake}

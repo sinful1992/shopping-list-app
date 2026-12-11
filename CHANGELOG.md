@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- 1.56.47: the scan preview and the receipt match screen show money as £ (formatGBP), not the OCR's currency code: a gallery pick on the emulator showed "Total GBP3.22" (task 248 A8). The now unused currency props are removed.
 - 1.56.44: merges linus's zero-total category fix (his 1.56.41, listed here as 1.56.43 so no version appears twice).
 - 1.56.43: Analytics no longer lists a category at £0.00 (0 %) when its only spend was on a trip that cost nothing (task 248, ada's review).
 - 1.56.42: a rescan whose upload is given up now shows the new capture on the phone that scanned it, as a first scan does, instead of going back to the photo it replaced (linus review #18027). The old photo is not deleted.
