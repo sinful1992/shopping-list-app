@@ -296,17 +296,30 @@ describe('a rescan replacing an uploaded receipt', () => {
     expect(queued()).toEqual([]);
   });
 
-  it('a rescan out of retries is given up and keeps the old receipt (task 248)', async () => {
+  // task 248: given up, the rescan's capture is what this phone shows (linus
+  // #18027: it went back to the photo the user rescanned to replace).
+  it('a rescan out of retries is given up and the list shows the new capture', async () => {
     mockPutFile.mockImplementation(() => Promise.reject(new Error('403')));
     await ImageStorageManager.setListReceipt('l1', '/cache/b.jpg', {});
     for (let i = 0; i < 8; i++) {
       await ImageStorageManager.processUploadQueue();
     }
 
-    expect(mockLists.l1.receiptUrl).toBe(OLD);
+    expect(mockLists.l1.receiptUrl).toBe('/cache/b.jpg');
     expect(mockDeleteObject).not.toHaveBeenCalled();
     expect(queued()).toEqual([]);
     expect(mockPutFile).toHaveBeenCalledTimes(6);
+  });
+
+  it('a rescan given up after a newer rescan does not move the list', async () => {
+    mockPutFile.mockImplementation(() => Promise.reject(new Error('403')));
+    await ImageStorageManager.setListReceipt('l1', '/cache/b.jpg', {});
+    for (let i = 0; i < 5; i++) await ImageStorageManager.processUploadQueue();
+    await ImageStorageManager.setListReceipt('l1', '/cache/c.jpg', {});
+    for (let i = 0; i < 8; i++) await ImageStorageManager.processUploadQueue();
+
+    expect(mockLists.l1.receiptUrl).toBe('/cache/c.jpg');
+    expect(queued()).toEqual([]);
   });
 
   it('a failed delete of the old receipt still finishes the upload', async () => {
