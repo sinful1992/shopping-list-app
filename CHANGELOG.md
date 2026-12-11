@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- 1.56.51: two more receipt names get a category (task 249): frankfurters go to Meat and Fox's biscuits ("FOX'S GOLDEN CRM") to Snacks & Sweets. Pet food ("Dog food", "PEDIGREE Dog Food Chicken") is no longer guessed as Meat or Fish from its flavour; it stays unplaced, since the picker has no pet category.
 - 1.56.50: merges linus's 1.56.49 (Analytics ring: Everything else) into the task 248 branch.
 - 1.56.49: the Analytics category ring no longer shows "Other" swollen by smaller categories (task 248, found on the emulator: "Other £57.20" for a month with about £9 uncategorised). Up to six named categories are shown, then "Other"; with more than that, the top five and one grey "Everything else" slice.
 - 1.56.48: a saving under its line reads "Saving" when the receipt named it after the line itself (or not at all), instead of repeating the item name like a second item (task 248, seen on the emulator). Real names such as "Clubcard Price" are kept.

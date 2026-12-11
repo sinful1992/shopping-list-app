@@ -188,7 +188,7 @@ type Rule = [CategoryType, string[]];
 
 const BRAND: Rule[] = [
   ['Snacks & Sweets', ['walkers', 'wlkrs', 'pringles', 'doritos', 'quavers', 'wotsits', 'monster munch', 'mcvities', 'movities',
-    'cadbury', 'guylian', 'haribo', 'maltesers', 'kitkat', 'twix', 'jaffa', 'oreo']],
+    'cadbury', 'guylian', 'haribo', 'maltesers', 'kitkat', 'twix', 'jaffa', 'oreo', 'foxs']],
   ['Soft Drinks', ['monster energy', 'red bull', 'pepsi', 'coca cola', 'coke', 'fanta', 'sprite', 'tango', 'irn bru', 'lucozade',
     'ribena', 'robinsons', 'oasis', 'capri sun', 'fruit shoot']],
   ['Tea & Coffee', ['costa', 'nescafe', 'kenco', 'pg tips', 'yorkshire tea', 'tetley', 'twinings', 'starbucks']],
@@ -216,7 +216,7 @@ const PRODUCT: Rule[] = [
   ['Deli & Chilled', ['ham', 'salami', 'chorizo', 'pepperoni', 'pate', 'hummus', 'houmous', 'coleslaw', 'dip', 'quiche',
     'scotch egg', 'pork pie', 'sandwich', 'fresh pasta', 'ready meal', 'pizza', 'lasagne', 'tofu']],
   ['Meat', ['beef', 'steak', 'mince', 'chicken', 'pork', 'lamb', 'bacon', 'sausage', 'gammon', 'turkey', 'joint', 'burger',
-    'meatball', 'chop', 'drumstick', 'thigh', 'wing', 'brisket', 'duck', 'venison', 'roasting']],
+    'meatball', 'chop', 'drumstick', 'thigh', 'wing', 'brisket', 'duck', 'venison', 'roasting', 'frankfurter']],
   ['Fish', ['fish', 'salmon', 'cod', 'haddock', 'tuna', 'prawn', 'mackerel', 'sardine', 'trout', 'seabass', 'sea bass', 'scampi',
     'fish finger', 'crab', 'mussel', 'kipper', 'pollock']],
   ['Frozen', ['frozen', 'ice cream', 'ice lolly', 'lolly', 'chips', 'oven chips', 'yorkshire pudding', 'potato waffle', 'hash brown',
@@ -288,8 +288,16 @@ function lastMatch(tokens: string[], phrase: string[]): number {
   return -1;
 }
 
+/**
+ * Pet products: the picker has no pet category, and their names carry food
+ * words ("Dog Food Chicken"), so no guess at all beats a wrong one (task 249).
+ */
+const PET = ['dog food', 'cat food', 'pet food', 'puppy food', 'kitten food', 'dog treat', 'cat treat', 'dog biscuit',
+  'cat litter', 'pedigree', 'whiskas', 'felix', 'sheba', 'dreamies', 'bakers complete'];
+
 const compiled = (rules: Rule[]) => rules.flatMap(([cat, kws]) => kws.map(kw => ({ cat, phrase: words(kw) })));
 const TIERS = [compiled(BRAND), compiled(PRODUCT), compiled(FLAVOUR)];
+const PET_PHRASES = PET.map(words);
 
 /** Rules, for the test that checks every target is a picker id. */
 export const CATEGORY_KEYWORD_RULES: ReadonlyArray<Rule> = [...BRAND, ...PRODUCT, ...FLAVOUR];
@@ -298,6 +306,7 @@ export function guessCategoryFromName(name: string | null | undefined): Category
   if (!name) return null;
   const tokens = words(name);
   if (tokens.length === 0) return null;
+  if (PET_PHRASES.some(phrase => lastMatch(tokens, phrase) >= 0)) return null;
   for (const [tierIndex, tier] of TIERS.entries()) {
     let best: { cat: CategoryType; end: number; len: number } | null = null;
     for (const { cat, phrase } of tier) {
