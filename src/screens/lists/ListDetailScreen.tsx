@@ -589,7 +589,7 @@ const ListDetailScreen = () => {
 
     let newList;
     try {
-      newList = await ShoppingListManager.createList(list.name, currentUserId!, list.familyGroupId, currentUser);
+      newList = await ShoppingListManager.createList(ShoppingListManager.carriedListName(list.name), currentUserId!, list.familyGroupId, currentUser);
     } catch {
       const itemNames = uncheckedItems.map(i => `• ${i.name}`).join('\n');
       setIsCreatingPartialList(false);
