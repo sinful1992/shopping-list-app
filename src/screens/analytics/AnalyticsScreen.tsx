@@ -407,7 +407,9 @@ const AnalyticsScreen = () => {
         <Text style={styles.cardTitle}>Spending by Category</Text>
         <Text style={styles.cardSub}>
           {(analytics?.savingsTotal ?? 0) >= 0.01
-            ? `What you spend most on, after ${formatGBP(analytics!.savingsTotal)} of till savings`
+            // Neutral: the gap is mostly till savings, but a predicted price
+            // above the real one lands here too, so it is not called savings.
+            ? `What you spend most on, scaled to what you paid (${formatGBP(analytics!.savingsTotal)} under the item prices)`
             : 'What you spend most on'}
         </Text>
         {categoryPieData.length > 0 ? (
