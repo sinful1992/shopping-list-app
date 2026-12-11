@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- 1.56.41: Receipt Details shows the receipt's savings block too (linus review #18027): when the receipt's savings total is more than its per-line savings, the rest shows as one Savings (or Other savings) row, added once. A saving stored as a positive number shows as money off.
 - 1.56.40: merges linus's 1.56.31 (formatGBP reads numeric text, neutral Analytics subtitle) into the task 248 branch.
 - 1.56.39: Partial Shop from the receipt match screen also names the new list with carriedListName (today's date, then the old name), like the list screen's Partial Shop (task 248 L5).
 - 1.56.38: merges linus's 1.56.30 (Partial Shop list name) into the task 248 branch.

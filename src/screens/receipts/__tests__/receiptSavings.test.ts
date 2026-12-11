@@ -17,7 +17,7 @@ test('missing, null, negative, fractional or out-of-range index → unplaced', (
   expect(r.unplaced).toHaveLength(5);
 });
 
-test('zero or non-numeric amounts are dropped', () => {
+test('zero, sub-penny or non-numeric amounts are dropped', () => {
   const r = savingsByLine({ lineItems: lines(1), discounts: [d(0, 0), d(NaN), d(Infinity), null as any] });
   expect(r.byLine.size).toBe(0);
   expect(r.unplaced).toEqual([]);
@@ -27,4 +27,30 @@ test('null receipt, no discounts, no lines', () => {
   expect(savingsByLine(null).unplaced).toEqual([]);
   expect(savingsByLine({ lineItems: undefined as any, discounts: undefined as any }).byLine.size).toBe(0);
   expect(savingsByLine({ lineItems: [], discounts: [d(-1, 0)] }).unplaced).toHaveLength(1);
+});
+
+// linus #18027: a savings block with no per-line savings, and savings stored positive.
+test('a savings total with no per-line savings shows as one Savings row', () => {
+  const r = savingsByLine({ lineItems: lines(2), discounts: [], totalDiscount: 0.85 });
+  expect(r.unplaced).toEqual([{ description: 'Savings', amount: -0.85, type: 'other' }]);
+});
+
+test('only the part of the savings total not already listed is added, never twice', () => {
+  const r = savingsByLine({ lineItems: lines(2), discounts: [d(-0.5, 0)], totalDiscount: -1.25 });
+  expect(r.byLine.get(0)![0].amount).toBe(-0.5);
+  expect(r.unplaced).toEqual([{ description: 'Other savings', amount: -0.75, type: 'other' }]);
+});
+
+test('a savings total equal to (or below) the listed savings adds nothing', () => {
+  expect(savingsByLine({ lineItems: lines(1), discounts: [d(-0.5, 0)], totalDiscount: 0.5 }).unplaced).toEqual([]);
+  expect(savingsByLine({ lineItems: lines(1), discounts: [d(-0.5, 0)], totalDiscount: 0.504 }).unplaced).toEqual([]);
+  expect(savingsByLine({ lineItems: lines(1), discounts: [d(-0.5, 0)], totalDiscount: 0.2 }).unplaced).toEqual([]);
+  expect(savingsByLine({ lineItems: lines(1), discounts: [], totalDiscount: null }).unplaced).toEqual([]);
+  expect(savingsByLine({ lineItems: lines(1), discounts: [], totalDiscount: NaN }).unplaced).toEqual([]);
+});
+
+test('a saving stored positive is shown as money off', () => {
+  const r = savingsByLine({ lineItems: lines(1), discounts: [d(0.75, 0), d(0.2)] });
+  expect(r.byLine.get(0)![0].amount).toBe(-0.75);
+  expect(r.unplaced[0].amount).toBe(-0.2);
 });

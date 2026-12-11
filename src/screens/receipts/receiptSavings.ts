@@ -7,17 +7,30 @@ export interface ReceiptSavings {
   unplaced: ReceiptDiscount[];
 }
 
+/** Below a penny is rounding, not a saving. */
+const PENNY = 0.005;
+
 /**
  * Splits a receipt's savings into those shown under their line and the rest,
  * so Receipt Details lists every saving once and the lines add up to the
- * total paid (task 248 A6). A saving's amount is shown as stored (negative).
+ * total paid (task 248 A6).
+ *
+ * Every amount comes back negative (money off), whichever sign it was stored
+ * with. When the receipt's savings total (`totalDiscount`, the server's
+ * savings block) is more than the per-line savings add up to, the difference
+ * is one more unplaced saving: added once, never on top of the lines.
  */
-export function savingsByLine(receipt: Pick<ReceiptData, 'lineItems' | 'discounts'> | null | undefined): ReceiptSavings {
+export function savingsByLine(
+  receipt: Pick<ReceiptData, 'lineItems' | 'discounts'> & Partial<Pick<ReceiptData, 'totalDiscount'>> | null | undefined,
+): ReceiptSavings {
   const byLine = new Map<number, ReceiptDiscount[]>();
   const unplaced: ReceiptDiscount[] = [];
   const lineCount = receipt?.lineItems?.length ?? 0;
-  for (const saving of receipt?.discounts ?? []) {
-    if (!saving || !Number.isFinite(saving.amount) || saving.amount === 0) continue;
+  let listed = 0;
+  for (const raw of receipt?.discounts ?? []) {
+    if (!raw || typeof raw.amount !== 'number' || !Number.isFinite(raw.amount) || Math.abs(raw.amount) < PENNY) continue;
+    const saving: ReceiptDiscount = { ...raw, amount: -Math.abs(raw.amount) };
+    listed += Math.abs(raw.amount);
     const i = saving.lineIndex;
     if (typeof i === 'number' && Number.isInteger(i) && i >= 0 && i < lineCount) {
       const list = byLine.get(i) ?? [];
@@ -25,6 +38,17 @@ export function savingsByLine(receipt: Pick<ReceiptData, 'lineItems' | 'discount
       byLine.set(i, list);
     } else {
       unplaced.push(saving);
+    }
+  }
+  const total = receipt?.totalDiscount;
+  if (typeof total === 'number' && Number.isFinite(total)) {
+    const rest = Math.abs(total) - listed;
+    if (rest >= PENNY) {
+      unplaced.push({
+        description: listed > 0 ? 'Other savings' : 'Savings',
+        amount: -Math.round(rest * 100) / 100,
+        type: 'other',
+      });
     }
   }
   return { byLine, unplaced };

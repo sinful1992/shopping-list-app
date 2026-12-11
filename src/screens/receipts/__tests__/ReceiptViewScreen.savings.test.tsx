@@ -121,3 +121,17 @@ test('a photo scanned on another phone: no promise that it will arrive', async (
   expect(text).not.toMatch(/upload/i);
   expect(allText(r).join('|')).not.toMatch(/once .*uploaded/i);
 });
+
+// linus #18027: the server's savings block (totalDiscount) with no per-line savings.
+test('a savings block with no per-line savings shows before the total', async () => {
+  const r = await render({ lineItems: [line('Milk', 1.65), line('Bread', 1.2)], discounts: [], totalDiscount: 0.85 }, 2);
+  expect(textOf(byTestId(r, 'receipt-saving-0')[0])).toBe('Savings-£0.85');
+});
+
+test('a saving stored positive shows as money off', async () => {
+  const r = await render({
+    lineItems: [line('Milk', 1.65)],
+    discounts: [{ description: 'Clubcard Price', amount: 0.75, type: 'loyalty', lineIndex: 0 }],
+  }, 0.9);
+  expect(textOf(byTestId(r, 'receipt-line-saving-0-0')[0])).toBe('Clubcard Price-£0.75');
+});
