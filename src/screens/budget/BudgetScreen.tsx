@@ -17,6 +17,7 @@ import type { Theme } from '../../styles/theme';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useBudgetData } from '../../hooks';
 import { formatDateShort } from '../../utils/date';
+import { formatGBP } from '../../utils/money';
 
 /**
  * BudgetScreen
@@ -103,7 +104,7 @@ const BudgetScreen = () => {
       </View>
       <View style={styles.breakdownRight}>
         {item.totalAmount !== null ? (
-          <Text style={styles.amount}>£{item.totalAmount.toFixed(2)}</Text>
+          <Text style={styles.amount}>{formatGBP(item.totalAmount)}</Text>
         ) : (
           <Text style={styles.noReceipt}>No receipt</Text>
         )}
@@ -199,7 +200,7 @@ const BudgetScreen = () => {
           <Text style={styles.summaryTitle}>Total Spending</Text>
           <Text style={styles.summaryPeriod}>{getDateRangeLabel()}</Text>
           <Text style={styles.totalAmount}>
-            £{summary.totalAmount.toFixed(2)}
+            {formatGBP(summary.totalAmount)}
           </Text>
           <View style={styles.summaryStats}>
             <View style={styles.statItem}>

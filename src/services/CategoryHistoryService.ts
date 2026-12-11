@@ -1,6 +1,7 @@
 import LocalStorageManager from './LocalStorageManager';
 import { v4 as uuidv4 } from 'uuid';
 import { getDatabase, ref, runTransaction } from '@react-native-firebase/database';
+import { guessCategoryFromName } from './CategoryService';
 
 /**
  * CategoryHistoryService
@@ -157,6 +158,32 @@ class CategoryHistoryService {
   ): Promise<string | null> {
     const categories = await this.getCategoriesForItem(familyGroupId, itemName);
     return categories.length > 0 ? categories[0].category : null;
+  }
+
+  /**
+   * Category for an item added from a receipt (task 248 L3): the matched list
+   * item's category, then the family's history for that exact name, then a
+   * guess from the name's words. null when none of them knows.
+   *
+   * Never 'Other': receipt items are checked on Apply, which records their
+   * category into the family's history (ItemManager.recordPurchase), and a
+   * stored 'Other' would then win the history step for that name for good.
+   * For the same reason a history of only 'Other' is passed over here.
+   */
+  async suggestReceiptCategory(
+    familyGroupId: string,
+    name: string,
+    matchedCategory?: string | null
+  ): Promise<string | null> {
+    if (matchedCategory && matchedCategory !== 'Other') return matchedCategory;
+    let history: string | null = null;
+    try {
+      history = await this.getSuggestedCategory(familyGroupId, name);
+    } catch {
+      history = null;
+    }
+    if (history && history !== 'Other') return history;
+    return guessCategoryFromName(name);
   }
 }
 

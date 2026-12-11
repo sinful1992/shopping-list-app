@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import BudgetTracker from './BudgetTracker';
 import { safeJsonParse } from '../utils/safeJsonParse';
+import { formatGBP } from '../utils/money';
 
 /**
  * BudgetAlertService
@@ -127,15 +128,15 @@ class BudgetAlertService {
       // Generate message
       let message: string;
       if (exceeded) {
-        message = `Budget exceeded by £${Math.abs(remaining).toFixed(2)}`;
+        message = `Budget exceeded by ${formatGBP(Math.abs(remaining))}`;
       } else if (percentage >= 90) {
-        message = `Only £${remaining.toFixed(2)} remaining (${Math.round(percentage)}% spent)`;
+        message = `Only ${formatGBP(remaining)} remaining (${Math.round(percentage)}% spent)`;
       } else if (percentage >= 75) {
-        message = `£${remaining.toFixed(2)} remaining (${Math.round(percentage)}% spent)`;
+        message = `${formatGBP(remaining)} remaining (${Math.round(percentage)}% spent)`;
       } else if (percentage >= 50) {
         message = `${Math.round(percentage)}% of ${period} budget spent`;
       } else {
-        message = `£${remaining.toFixed(2)} remaining`;
+        message = `${formatGBP(remaining)} remaining`;
       }
 
       return {

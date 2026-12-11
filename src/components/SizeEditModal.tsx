@@ -16,6 +16,7 @@ import { useAlert } from '../contexts/AlertContext';
 import { RADIUS, SPACING, TYPOGRAPHY, NUMERIC } from '../styles/theme';
 import type { Theme } from '../styles/theme';
 import { useTheme } from '../contexts/ThemeContext';
+import { formatGBP } from '../utils/money';
 
 // Accent is a token name, not a hex: these render as text, and a pinned
 // dark-theme hex is unreadable on a light card.
@@ -117,7 +118,7 @@ const SizeEditModal: React.FC<SizeEditModalProps> = ({ visible, item, onClose, o
         <Text style={styles.contextEmoji}>{category?.icon ?? '📦'}</Text>
         <Text style={styles.contextName} numberOfLines={1}>{item.name}</Text>
         {item.price != null && (
-          <Text style={styles.contextPrice}>£{item.price.toFixed(2)}</Text>
+          <Text style={styles.contextPrice}>{formatGBP(item.price)}</Text>
         )}
       </View>
 

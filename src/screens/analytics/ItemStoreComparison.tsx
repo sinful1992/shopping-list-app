@@ -15,6 +15,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import type { Theme } from '../../styles/theme';
 import { NUMERIC } from '../../styles/theme';
 import { capitalize, itemGroupKey } from '../../utils/itemGrouping';
+import { formatGBP } from '../../utils/money';
 
 const screenWidth = Dimensions.get('window').width;
 
@@ -115,7 +116,7 @@ const ItemStoreComparison: React.FC<Props> = ({ familyGroupId, trackedItems }) =
     const lines: string[] = [];
 
     const cheapest = storeStats[0];
-    lines.push(`Cheapest on average: ${cheapest.storeName} (£${cheapest.average.toFixed(2)})`);
+    lines.push(`Cheapest on average: ${cheapest.storeName} (${formatGBP(cheapest.average)})`);
 
     if (storeStats.length > 1) {
       const mostStable = [...storeStats].sort((a, b) => a.volatility - b.volatility)[0];
@@ -132,7 +133,7 @@ const ItemStoreComparison: React.FC<Props> = ({ familyGroupId, trackedItems }) =
       }
       if (biggestDeltaPct > 5) {
         const s = storeStats.find(st => st.storeName === biggestDeltaStore)!;
-        lines.push(`Latest vs average: ${s.storeName} £${s.latest.toFixed(2)} vs avg £${s.average.toFixed(2)} (+${biggestDeltaPct.toFixed(0)}%)`);
+        lines.push(`Latest vs average: ${s.storeName} ${formatGBP(s.latest)} vs avg ${formatGBP(s.average)} (+${biggestDeltaPct.toFixed(0)}%)`);
       }
     }
 
@@ -236,7 +237,7 @@ const ItemStoreComparison: React.FC<Props> = ({ familyGroupId, trackedItems }) =
             All {storeStats[0].count} purchase{storeStats[0].count !== 1 ? 's' : ''} from {storeStats[0].storeName}
           </Text>
           <Text style={styles.singleStorePrice}>
-            Avg: £{storeStats[0].average.toFixed(2)}
+            Avg: {formatGBP(storeStats[0].average)}
           </Text>
         </View>
       )}
