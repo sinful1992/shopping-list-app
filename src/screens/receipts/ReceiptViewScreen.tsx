@@ -30,7 +30,7 @@ import { useRevenueCat } from '../../contexts/RevenueCatContext';
 import { formatDateTime } from '../../utils/date';
 import { formatLineQty } from '../../utils/receiptLinks';
 import { formatGBP } from '../../utils/money';
-import { savingsByLine } from './receiptSavings';
+import { savingLabel, savingsByLine } from './receiptSavings';
 import ReceiptCard, { ReceiptRule } from '../../components/ReceiptCard';
 
 type EditableReceipt = ReceiptData & {
@@ -434,7 +434,7 @@ const ReceiptViewScreen = () => {
                   </View>
                   {savings.byLine.get(index)?.map((saving, k) => (
                     <View key={`s${k}`} style={styles.savingRow} testID={`receipt-line-saving-${index}-${k}`}>
-                      <Text style={styles.savingDescription}>{saving.description || 'Saving'}</Text>
+                      <Text style={styles.savingDescription}>{savingLabel(saving, item.description)}</Text>
                       <Text style={styles.savingAmount}>{formatGBP(saving.amount)}</Text>
                     </View>
                   ))}
@@ -451,7 +451,7 @@ const ReceiptViewScreen = () => {
                 <Text style={styles.sectionTitle}>Savings</Text>
                 {savings.unplaced.map((saving, k) => (
                   <View key={k} style={styles.savingRow} testID={`receipt-saving-${k}`}>
-                    <Text style={styles.savingDescription}>{saving.description || 'Saving'}</Text>
+                    <Text style={styles.savingDescription}>{savingLabel(saving)}</Text>
                     <Text style={styles.savingAmount}>{formatGBP(saving.amount)}</Text>
                   </View>
                 ))}

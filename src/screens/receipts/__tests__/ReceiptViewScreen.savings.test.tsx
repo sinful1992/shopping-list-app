@@ -135,3 +135,11 @@ test('a saving stored positive shows as money off', async () => {
   }, 0.9);
   expect(textOf(byTestId(r, 'receipt-line-saving-0-0')[0])).toBe('Clubcard Price-£0.75');
 });
+
+test('a saving named after its own line reads "Saving", not the item again', async () => {
+  const r = await render({
+    lineItems: [line('Old Mout Cider 500ml', 2.75)],
+    discounts: [{ description: 'Old Mout Cider 500ml', amount: -0.25, type: 'loyalty', lineIndex: 0 }],
+  }, 2.5);
+  expect(textOf(byTestId(r, 'receipt-line-saving-0-0')[0])).toBe('Saving-£0.25');
+});

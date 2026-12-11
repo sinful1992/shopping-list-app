@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- 1.56.48: a saving under its line reads "Saving" when the receipt named it after the line itself (or not at all), instead of repeating the item name like a second item (task 248, seen on the emulator). Real names such as "Clubcard Price" are kept.
 - 1.56.47: the scan preview and the receipt match screen show money as £ (formatGBP), not the OCR's currency code: a gallery pick on the emulator showed "Total GBP3.22" (task 248 A8). The now unused currency props are removed.
 - 1.56.44: merges linus's zero-total category fix (his 1.56.41, listed here as 1.56.43 so no version appears twice).
 - 1.56.43: Analytics no longer lists a category at £0.00 (0 %) when its only spend was on a trip that cost nothing (task 248, ada's review).

@@ -53,3 +53,15 @@ export function savingsByLine(
   }
   return { byLine, unplaced };
 }
+
+/**
+ * Label for a saving shown under its line. The OCR names a line's saving
+ * after the line itself, so under that line the name read like a second item
+ * (seen on the emulator, task 248); then, or with no name, it is "Saving".
+ */
+export function savingLabel(saving: Pick<ReceiptDiscount, 'description'>, lineDescription?: string | null): string {
+  const name = (saving.description ?? '').trim();
+  if (!name || name === 'Discount') return 'Saving';
+  if (lineDescription && name.toLowerCase() === lineDescription.trim().toLowerCase()) return 'Saving';
+  return name;
+}

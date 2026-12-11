@@ -1,4 +1,4 @@
-import { savingsByLine } from '../receiptSavings';
+import { savingLabel, savingsByLine } from '../receiptSavings';
 
 const d = (amount: number, lineIndex?: number | null, description = 's') =>
   ({ description, amount, type: 'other' as const, lineIndex });
@@ -53,4 +53,19 @@ test('a saving stored positive is shown as money off', () => {
   const r = savingsByLine({ lineItems: lines(1), discounts: [d(0.75, 0), d(0.2)] });
   expect(r.byLine.get(0)![0].amount).toBe(-0.75);
   expect(r.unplaced[0].amount).toBe(-0.2);
+});
+
+describe('savingLabel', () => {
+  // task 248 emulator: "Old Mout Cider … 500ml  -£0.25" under the same line read as a second item.
+  test('the line\'s own name, empty or the OCR default → "Saving"', () => {
+    expect(savingLabel({ description: 'Old Mout Cider 500ml' }, 'Old Mout Cider 500ml')).toBe('Saving');
+    expect(savingLabel({ description: ' old mout cider 500ml ' }, 'Old Mout Cider 500ml')).toBe('Saving');
+    expect(savingLabel({ description: '' }, 'Milk')).toBe('Saving');
+    expect(savingLabel({ description: 'Discount' })).toBe('Saving');
+    expect(savingLabel({ description: null as any })).toBe('Saving');
+  });
+  test('a real saving name is kept', () => {
+    expect(savingLabel({ description: 'Clubcard Price' }, 'Milk')).toBe('Clubcard Price');
+    expect(savingLabel({ description: 'Other savings' })).toBe('Other savings');
+  });
 });
