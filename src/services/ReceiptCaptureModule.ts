@@ -1,4 +1,3 @@
-import { Platform, PermissionsAndroid } from 'react-native';
 import DocumentScanner from 'react-native-document-scanner-plugin';
 import { launchImageLibrary } from 'react-native-image-picker';
 import { CaptureResult } from '../models/types';
@@ -15,57 +14,13 @@ const CAPTURE_JPEG_QUALITY = 92;
 const MAX_CAPTURE_LONG_EDGE = 4096;
 
 class ReceiptCaptureModule {
-  async requestCameraPermission(): Promise<boolean> {
-    try {
-      if (Platform.OS === 'android') {
-        const granted = await PermissionsAndroid.request(
-          PermissionsAndroid.PERMISSIONS.CAMERA,
-          {
-            title: 'Camera Permission',
-            message: 'Family Shopping List needs access to your camera to capture receipts',
-            buttonNeutral: 'Ask Me Later',
-            buttonNegative: 'Cancel',
-            buttonPositive: 'OK',
-          }
-        );
-        return granted === PermissionsAndroid.RESULTS.GRANTED;
-      }
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  async hasCameraPermission(): Promise<boolean> {
-    try {
-      if (Platform.OS === 'android') {
-        return await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.CAMERA);
-      }
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
   /**
    * Capture receipt via the native document scanner (with boundary detection).
+   * The ML Kit scanner runs in Google Play services and uses its camera
+   * permission, so the app asks for none of its own.
    */
   async captureReceipt(): Promise<CaptureResult> {
     try {
-      const hasPermission = await this.hasCameraPermission();
-      if (!hasPermission) {
-        const granted = await this.requestCameraPermission();
-        if (!granted) {
-          return {
-            success: false,
-            filePath: null,
-            base64: null,
-            error: 'Camera permission denied',
-            cancelled: false,
-          };
-        }
-      }
-
       const { scannedImages, status } = await DocumentScanner.scanDocument({
         maxNumDocuments: 1,
         responseType: 'imageFilePath' as any,

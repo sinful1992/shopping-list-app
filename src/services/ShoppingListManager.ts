@@ -8,6 +8,7 @@ import { sanitizeListName, sanitizeStoreName } from '../utils/sanitize';
 import CrashReporting from './CrashReporting';
 import { getStorage, ref as storageRef, deleteObject } from '@react-native-firebase/storage';
 import { isReceiptStoragePath } from '../utils/uri';
+import { formatDateLong } from '../utils/date';
 
 /**
  * ShoppingListManager
@@ -15,6 +16,11 @@ import { isReceiptStoragePath } from '../utils/uri';
  * Implements Requirements: 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7
  */
 class ShoppingListManager {
+  /** See the exported carriedListName (contract 3b). */
+  carriedListName(oldName: string, now?: Date): string {
+    return carriedListName(oldName, now);
+  }
+
   /**
    * Create new shopping list
    * Implements Req 2.1, 2.2
@@ -370,6 +376,43 @@ class ShoppingListManager {
     // Use WatermelonDB observers for true real-time updates (no polling!)
     return LocalStorageManager.observeList(listId, callback);
   }
+}
+
+/** A list's default name, as formatDateLong writes it: "Mon, 23 Nov 2026" ("Sept" in en-GB). */
+const DATE_NAME = /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{1,2} [A-Z][a-z]{2,4} \d{4}$/;
+
+/**
+ * Splits "X (from Y)" into [X, Y]. String search, not a regex: a lazy pattern
+ * over a long typed name with an unclosed "(from" backtracked for seconds.
+ */
+function splitCarried(name: string): [string, string] | null {
+  if (!name.endsWith(')')) return null;
+  const at = name.lastIndexOf('(from ');
+  if (at < 0) return null;
+  const origin = name.slice(at + 6, -1);
+  if (origin.includes('(') || origin.includes(')')) return null;
+  return [name.slice(0, at).trim(), origin.trim()];
+}
+
+/**
+ * Name for the list a Partial Shop carries the unticked items onto (task 248 L5).
+ *
+ * It used to copy the old name, so a list made on Sat 28 Nov was called
+ * "Mon, 23 Nov 2026" and sat on Home looking five days older than it was,
+ * next to the completed trip of the same name. A dated name now gets today's
+ * date and keeps where the items started: "Sat, 28 Nov 2026 (from Mon, 23 Nov 2026)".
+ * A second carry keeps the first origin rather than nesting "(from … (from …))".
+ * A name the family typed themselves ("Christmas") is left alone.
+ */
+export function carriedListName(oldName: string, now: Date = new Date()): string {
+  const today = formatDateLong(now);
+  const name = (oldName ?? '').trim();
+  if (!name) return today;
+  const carried = splitCarried(name);
+  const current = carried ? carried[0] : name;
+  const origin = carried ? carried[1] : name;
+  if (!DATE_NAME.test(current) || !DATE_NAME.test(origin)) return name;
+  return origin === today ? today : `${today} (from ${origin})`;
 }
 
 export default new ShoppingListManager();

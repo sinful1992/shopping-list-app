@@ -296,20 +296,29 @@ describe('a rescan replacing an uploaded receipt', () => {
     expect(queued()).toEqual([]);
   });
 
-  it('a rescan out of retries stays queued and keeps the old receipt', async () => {
+  // task 248: given up, the rescan's capture is what this phone shows (linus
+  // #18027: it went back to the photo the user rescanned to replace).
+  it('a rescan out of retries is given up and the list shows the new capture', async () => {
     mockPutFile.mockImplementation(() => Promise.reject(new Error('403')));
     await ImageStorageManager.setListReceipt('l1', '/cache/b.jpg', {});
     for (let i = 0; i < 8; i++) {
       await ImageStorageManager.processUploadQueue();
     }
 
-    expect(mockLists.l1.receiptUrl).toBe(OLD);
+    expect(mockLists.l1.receiptUrl).toBe('/cache/b.jpg');
     expect(mockDeleteObject).not.toHaveBeenCalled();
-    expect(queued()).toEqual([expect.objectContaining({ filePath: '/cache/b.jpg', replacesPath: OLD })]);
+    expect(queued()).toEqual([]);
+    expect(mockPutFile).toHaveBeenCalledTimes(6);
+  });
 
-    mockPutFile.mockImplementation(() => Promise.resolve());
-    await ImageStorageManager.processUploadQueue();
-    expect(deletedPaths()).toEqual([OLD]);
+  it('a rescan given up after a newer rescan does not move the list', async () => {
+    mockPutFile.mockImplementation(() => Promise.reject(new Error('403')));
+    await ImageStorageManager.setListReceipt('l1', '/cache/b.jpg', {});
+    for (let i = 0; i < 5; i++) await ImageStorageManager.processUploadQueue();
+    await ImageStorageManager.setListReceipt('l1', '/cache/c.jpg', {});
+    for (let i = 0; i < 8; i++) await ImageStorageManager.processUploadQueue();
+
+    expect(mockLists.l1.receiptUrl).toBe('/cache/c.jpg');
     expect(queued()).toEqual([]);
   });
 
@@ -377,7 +386,9 @@ describe('a rescan replacing an uploaded receipt', () => {
 });
 
 describe('a first scan that keeps failing', () => {
-  it('stays queued past its retries, reported once, and uploads later', async () => {
+  // task 248 L2: there is no Storage bucket for receipts, so every send
+  // failed; kept queued, it was sent again on every app start for good.
+  it('is tried 6 times, reported once, then dropped; the list keeps its capture', async () => {
     mockLists.l1 = { id: 'l1', familyGroupId: 'fg-1', status: 'active', receiptUrl: '/cache/a.jpg' };
     mockPutFile.mockImplementation(() => Promise.reject(new Error('403')));
     await ImageStorageManager.queueReceiptForUpload('/cache/a.jpg', 'l1');
@@ -385,12 +396,36 @@ describe('a first scan that keeps failing', () => {
       await ImageStorageManager.processUploadQueue();
     }
 
-    expect(queued()).toEqual([expect.objectContaining({ filePath: '/cache/a.jpg' })]);
-    expect(mockRecordError).toHaveBeenCalledTimes(1);
-
-    mockPutFile.mockImplementation(() => Promise.resolve());
-    await ImageStorageManager.processUploadQueue();
-    expect(mockLists.l1.receiptUrl).toMatch(/^receipts\/fg-1\/l1\//);
+    expect(mockPutFile).toHaveBeenCalledTimes(6);
     expect(queued()).toEqual([]);
+    expect(mockRecordError).toHaveBeenCalledTimes(1);
+    expect(mockLists.l1.receiptUrl).toBe('/cache/a.jpg');
+    expect(mockDeleteObject).not.toHaveBeenCalled();
+  });
+
+  it('an entry left by an older version past its retries is dropped after one more failure', async () => {
+    mockLists.l1 = { id: 'l1', familyGroupId: 'fg-1', status: 'active', receiptUrl: '/cache/a.jpg' };
+    mockPutFile.mockImplementation(() => Promise.reject(new Error('403')));
+    await ImageStorageManager.queueReceiptForUpload('/cache/a.jpg', 'l1');
+    const stored = queued();
+    stored[0].retryCount = 6;
+    mockStore[QUEUE_KEY] = JSON.stringify(stored);
+    await ImageStorageManager.processUploadQueue();
+    await ImageStorageManager.processUploadQueue();
+
+    expect(mockPutFile).toHaveBeenCalledTimes(1);
+    expect(queued()).toEqual([]);
+  });
+
+  it('a failure that is only the connection dropping keeps its retries', async () => {
+    mockLists.l1 = { id: 'l1', familyGroupId: 'fg-1', status: 'active', receiptUrl: '/cache/a.jpg' };
+    await ImageStorageManager.queueReceiptForUpload('/cache/a.jpg', 'l1');
+    mockPutFile.mockImplementation(() => { mockConnected = false; return Promise.reject(new Error('net')); });
+    for (let i = 0; i < 9; i++) {
+      mockConnected = true;
+      await ImageStorageManager.processUploadQueue();
+    }
+    expect(queued()).toEqual([expect.objectContaining({ retryCount: 0 })]);
+    expect(mockRecordError).not.toHaveBeenCalled();
   });
 });

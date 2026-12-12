@@ -5,6 +5,7 @@
  */
 import React from 'react';
 import { act, create, ReactTestInstance, ReactTestRenderer } from 'react-test-renderer';
+import { Text } from 'react-native';
 import type { ReceiptData } from '../../../models/types';
 import ReceiptMatchScreen from '../ReceiptMatchScreen';
 
@@ -42,6 +43,7 @@ jest.mock('../../../contexts/UserContext', () => {
 jest.mock('../../../services/ShoppingListManager', () => ({
   __esModule: true,
   default: {
+    carriedListName: jest.fn((name: string) => `Fri, 11 Dec 2026 (from ${name})`),
     getListById: jest.fn(),
     deleteList: jest.fn(),
     updateList: jest.fn(),
@@ -65,7 +67,7 @@ jest.mock('../../../services/NotificationManager', () => ({
 jest.mock('../../../services/CrashReporting', () => ({ __esModule: true, default: { recordError: jest.fn(), log: jest.fn() } }));
 jest.mock('../../../services/CategoryHistoryService', () => ({
   __esModule: true,
-  default: { getSuggestedCategory: jest.fn(async () => null) },
+  default: { suggestReceiptCategory: jest.fn(async () => null) },
 }));
 jest.mock('../../../services/LocalStorageManager', () => ({
   __esModule: true,
@@ -189,7 +191,9 @@ describe('a receipt scanned on a list', () => {
     await press(renderer, APPLY);
     await choose('Partial Shop');
     expect(ShoppingListManager.completeFromReceipt).toHaveBeenCalledWith('list-1', 'user-1', 1);
-    expect(ShoppingListManager.createList).toHaveBeenCalledWith('Weekly shop', 'user-1', 'fam-1', expect.anything());
+    // task 248 L5: the carried list gets today's date, not the old name alone.
+    expect(ShoppingListManager.carriedListName).toHaveBeenCalledWith('Weekly shop');
+    expect(ShoppingListManager.createList).toHaveBeenCalledWith('Fri, 11 Dec 2026 (from Weekly shop)', 'user-1', 'fam-1', expect.anything());
     expect(ItemManager.addItemsBatch).toHaveBeenCalledWith(
       'list-2',
       [{ name: 'Eggs', quantity: '12', price: undefined, unitQty: 2, category: 'Dairy', isUrgent: false }],
@@ -247,6 +251,30 @@ describe('a receipt scanned on a list', () => {
     expect(ItemManager.addItemsBatch).toHaveBeenCalledTimes(1);
     expect(ItemManager.recordPurchase).toHaveBeenCalledTimes(1);
     expect(ShoppingListManager.completeFromReceipt).toHaveBeenCalledTimes(2);
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+  });
+
+  // task 248 L3: a new line only got a category when the family had typed
+  // that exact name before, so nearly all receipt spend showed as "Other".
+  test('a line added from the receipt is filed by suggestReceiptCategory', async () => {
+    const CategoryHistoryService = jest.requireMock('../../../services/CategoryHistoryService').default;
+    CategoryHistoryService.suggestReceiptCategory.mockResolvedValueOnce('Dairy');
+    route.params = { listId: 'list-1', autoAddAll: true };
+    ItemManager.addItemsBatch.mockResolvedValue([{ ...milk, id: 'new-1', checked: true }]);
+    const renderer = await render([], []);
+    await press(renderer, APPLY);
+    expect(CategoryHistoryService.suggestReceiptCategory).toHaveBeenCalledWith('fam-1', 'Milk 2L');
+    expect(ItemManager.addItemsBatch.mock.calls[0][1]).toEqual([expect.objectContaining({ name: 'Milk 2L', category: 'Dairy' })]);
+  });
+
+  test('a failing category guess still adds the line, uncategorised', async () => {
+    const CategoryHistoryService = jest.requireMock('../../../services/CategoryHistoryService').default;
+    CategoryHistoryService.suggestReceiptCategory.mockRejectedValueOnce(new Error('db'));
+    route.params = { listId: 'list-1', autoAddAll: true };
+    ItemManager.addItemsBatch.mockResolvedValue([{ ...milk, id: 'new-1', checked: true }]);
+    const renderer = await render([], []);
+    await press(renderer, APPLY);
+    expect(ItemManager.addItemsBatch.mock.calls[0][1]).toEqual([expect.objectContaining({ name: 'Milk 2L', category: null })]);
     expect(navigation.goBack).toHaveBeenCalledTimes(1);
   });
 
@@ -321,4 +349,19 @@ describe('a receipt scanned on a list', () => {
     expect(ShoppingListManager.updateList).not.toHaveBeenCalledWith('list-1', expect.objectContaining({ status: 'completed' }));
     expect(ShoppingListManager.deleteList).not.toHaveBeenCalled();
   });
+});
+
+// task 248 A8: OCR stores the ISO code, so the match screen printed "GBP1.65".
+test('money on the match screen shows as £ even when the list currency is "GBP"', async () => {
+  ShoppingListManager.getListById.mockResolvedValue({
+    id: 'list-1', name: 'Weekly shop', familyGroupId: 'fam-1', currency: 'GBP',
+    merchantName: 'Tesco', totalAmount: 1.65, receiptData: receipt, status: 'active',
+    isLocked: true, lockedBy: 'user-1',
+  });
+  ItemManager.getItemsForList.mockResolvedValue([milk]);
+  let renderer!: ReactTestRenderer;
+  await act(async () => { renderer = create(<ReceiptMatchScreen />); });
+  const text = renderer.root.findAll(n => n.type === Text).map(textOf).join('|');
+  expect(text).not.toMatch(/GBP/);
+  expect(text).toContain('£1.65');
 });

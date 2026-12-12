@@ -56,6 +56,7 @@ import { sanitizeError } from '../../utils/sanitize';
 import { useAdMob } from '../../contexts/AdMobContext';
 import NotificationManager from '../../services/NotificationManager';
 import CrashReporting from '../../services/CrashReporting';
+import { formatGBP } from '../../utils/money';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -588,7 +589,7 @@ const ListDetailScreen = () => {
 
     let newList;
     try {
-      newList = await ShoppingListManager.createList(list.name, currentUserId!, list.familyGroupId, currentUser);
+      newList = await ShoppingListManager.createList(ShoppingListManager.carriedListName(list.name), currentUserId!, list.familyGroupId, currentUser);
     } catch {
       const itemNames = uncheckedItems.map(i => `• ${i.name}`).join('\n');
       setIsCreatingPartialList(false);
@@ -899,7 +900,7 @@ const ListDetailScreen = () => {
               <View style={styles.statusLeft}>
                 <Icon name="cart" size={16} color={STATUS_BAR.ink} style={styles.statusIcon} />
                 <Text style={styles.statusTextCompact}>
-                  £{runningTotal.toFixed(2)} • {checkedCount}/{checkedCount + uncheckedCount}
+                  {formatGBP(runningTotal)} • {checkedCount}/{checkedCount + uncheckedCount}
                 </Text>
                 {/* Show budget indicator only if over 80% or budget exceeded */}
                 {list?.budget && runningTotal > list.budget * 0.8 && (
@@ -908,7 +909,7 @@ const ListDetailScreen = () => {
                     runningTotal > list.budget ? styles.budgetBadgeOver : styles.budgetBadgeWarning
                   ]}>
                     <Text style={styles.budgetBadgeText}>
-                      {runningTotal > list.budget ? `+£${(runningTotal - list.budget).toFixed(2)}` : `£${list.budget}`}
+                      {runningTotal > list.budget ? `+${formatGBP(runningTotal - list.budget)}` : formatGBP(list.budget)}
                     </Text>
                   </View>
                 )}
@@ -940,7 +941,7 @@ const ListDetailScreen = () => {
               <View style={styles.expandedStats}>
                 <View style={styles.expandedRow}>
                   <Text style={styles.expandedLabel}>Total:</Text>
-                  <Text style={styles.expandedValue}>£{runningTotal.toFixed(2)}</Text>
+                  <Text style={styles.expandedValue}>{formatGBP(runningTotal)}</Text>
                 </View>
                 {list?.budget && (
                   <View style={styles.expandedRow}>
@@ -951,7 +952,7 @@ const ListDetailScreen = () => {
                       runningTotal > list.budget * 0.8 ? styles.textWarning :
                       styles.textOk
                     ]}>
-                      £{list.budget} {runningTotal > list.budget && `(+£${(runningTotal - list.budget).toFixed(2)})`}
+                      {formatGBP(list.budget)} {runningTotal > list.budget && `(+${formatGBP(runningTotal - list.budget)})`}
                     </Text>
                   </View>
                 )}

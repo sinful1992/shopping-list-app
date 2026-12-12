@@ -151,6 +151,24 @@ const ReceiptCameraScreen = () => {
     return false;
   };
 
+  /**
+   * The scanner can fail before any photo exists: Google's scanner missing or
+   * unsupported on the phone, or the camera blocked. Closing the screen there
+   * left no way to scan at all, so the user can pick a photo instead or retry.
+   */
+  const offerScanFallback = (message: string) => {
+    showAlert(
+      "Couldn't open the scanner",
+      `${message}\n\nYou can pick a photo of the receipt from your gallery instead.`,
+      [
+        { text: 'Pick from gallery', onPress: () => { pickFallbackFromGallery(); } },
+        { text: 'Try again', onPress: () => { handleCapture(); } },
+        { text: 'Cancel', style: 'cancel', onPress: () => navigation.goBack() },
+      ],
+      { icon: 'warning' },
+    );
+  };
+
   const handleCapture = async () => {
     try {
       if (!(await confirmOnline())) {
@@ -165,15 +183,32 @@ const ReceiptCameraScreen = () => {
       }
 
       if (!result.success || !result.filePath) {
-        showAlert('Error', result.error || 'Failed to capture receipt', undefined, { icon: 'error' });
-        navigation.goBack();
+        offerScanFallback(result.error || 'Failed to capture receipt');
         return;
       }
 
       setCapturedImage(result.filePath);
     } catch (error: any) {
-      showAlert('Error', sanitizeError(error), undefined, { icon: 'error' });
-      navigation.goBack();
+      offerScanFallback(sanitizeError(error));
+    }
+  };
+
+  /** Gallery pick from the scan-failed alert: no photo on screen yet, so a
+   * cancel or an error goes back to the alert instead of a blank screen. */
+  const pickFallbackFromGallery = async () => {
+    try {
+      const result = await ReceiptCaptureModule.pickFromGallery();
+      if (result.cancelled) {
+        offerScanFallback('No photo was picked.');
+        return;
+      }
+      if (!result.success || !result.filePath) {
+        offerScanFallback(result.error || 'Failed to pick image');
+        return;
+      }
+      setCapturedImage(result.filePath);
+    } catch (error: any) {
+      offerScanFallback(sanitizeError(error));
     }
   };
 
@@ -270,7 +305,6 @@ const ReceiptCameraScreen = () => {
             totalAmount={ocrResult?.totalAmount}
             merchantName={ocrResult?.merchantName}
             purchaseDate={ocrResult?.purchaseDate}
-            currency={ocrResult?.currency}
             error={ocrError}
             onConfirm={handleConfirm}
             onRetake={handleRetake}

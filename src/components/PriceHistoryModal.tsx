@@ -18,6 +18,7 @@ import type { Theme } from '../styles/theme';
 import { useTheme } from '../contexts/ThemeContext';
 import Icon from 'react-native-vector-icons/Ionicons';
 import { useBottomInset } from '../hooks/useBottomInset';
+import { formatGBP } from '../utils/money';
 
 const screenWidth = Dimensions.get('window').width;
 
@@ -137,7 +138,7 @@ const PriceHistoryModal: React.FC<PriceHistoryModalProps> = ({
                   <Text style={styles.statLabel}>Current Price:</Text>
                   <View style={styles.priceWithTrend}>
                     <Text style={styles.statValueLarge}>
-                      £{stats.currentPrice?.toFixed(2) || 'N/A'}
+                      {stats.currentPrice != null ? formatGBP(stats.currentPrice) : 'N/A'}
                     </Text>
                     <View
                       style={[styles.trendBadge, { backgroundColor: getTrendColor(stats.trend) }]}
@@ -164,20 +165,20 @@ const PriceHistoryModal: React.FC<PriceHistoryModalProps> = ({
 
                 <View style={styles.statRow}>
                   <Text style={styles.statLabel}>Average Price:</Text>
-                  <Text style={styles.statValue}>£{stats.averagePrice.toFixed(2)}</Text>
+                  <Text style={styles.statValue}>{formatGBP(stats.averagePrice)}</Text>
                 </View>
 
                 <View style={styles.statRow}>
                   <Text style={styles.statLabel}>Lowest Price:</Text>
                   <Text style={[styles.statValue, styles.priceGreen]}>
-                    £{stats.lowestPrice.toFixed(2)}
+                    {formatGBP(stats.lowestPrice)}
                   </Text>
                 </View>
 
                 <View style={styles.statRow}>
                   <Text style={styles.statLabel}>Highest Price:</Text>
                   <Text style={[styles.statValue, styles.priceRed]}>
-                    £{stats.highestPrice.toFixed(2)}
+                    {formatGBP(stats.highestPrice)}
                   </Text>
                 </View>
 
@@ -247,10 +248,10 @@ const PriceHistoryModal: React.FC<PriceHistoryModalProps> = ({
                         </View>
                         <View style={styles.storePrices}>
                           <Text style={[styles.storeAverage, isCheapest && styles.bestDealPrice]}>
-                            Avg: £{data.average.toFixed(2)}
+                            Avg: {formatGBP(data.average)}
                           </Text>
                           <Text style={styles.storeRange}>
-                            £{data.lowest.toFixed(2)} - £{data.highest.toFixed(2)}
+                            {formatGBP(data.lowest)} - {formatGBP(data.highest)}
                           </Text>
                           <Text style={styles.storeCount}>({data.count}x)</Text>
                         </View>
@@ -270,7 +271,7 @@ const PriceHistoryModal: React.FC<PriceHistoryModalProps> = ({
                           <Text style={styles.historyStore}>{point.storeName}</Text>
                         )}
                       </View>
-                      <Text style={styles.historyPrice}>£{point.price.toFixed(2)}</Text>
+                      <Text style={styles.historyPrice}>{formatGBP(point.price)}</Text>
                     </View>
                   ))}
               </View>

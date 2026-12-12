@@ -165,3 +165,161 @@ class CategoryService {
 }
 
 export default CategoryService.getInstance();
+
+/**
+ * Keyword guess for an item name with no category history (task 248 L3).
+ *
+ * Receipt names ("Old Mout Cider Kiwi & Lime Bottle 500ml") never match the
+ * family's typed names, so the exact-name history gives nothing and the line
+ * used to land in "Other". This reads the words instead, in three tiers:
+ *
+ *   BRAND   a brand that only sells one kind of thing (Walkers, Pampers): decides.
+ *   PRODUCT what the thing is (cider, gravy, biscuit): the RIGHTMOST one wins,
+ *           as an English product name ends in its noun ("Beef Gravy",
+ *           "Chocolate Mousse", "Mince pastry pies").
+ *   FLAVOUR fruit and flavour words (lime, strawberry, chocolate): only when
+ *           nothing above matched, so "Bananas Loose" is still Fruit.
+ *
+ * Words match whole (so "tea" never fires inside "steak"), with an optional
+ * plural ("biscuits", "potatoes", "berries"). Only picker ids are returned,
+ * never a legacy bucket and never 'Other': no guess is null.
+ */
+type Rule = [CategoryType, string[]];
+
+const BRAND: Rule[] = [
+  ['Snacks & Sweets', ['walkers', 'wlkrs', 'pringles', 'doritos', 'quavers', 'wotsits', 'monster munch', 'mcvities', 'movities',
+    'cadbury', 'guylian', 'haribo', 'maltesers', 'kitkat', 'twix', 'jaffa', 'oreo', 'foxs']],
+  ['Soft Drinks', ['monster energy', 'red bull', 'pepsi', 'coca cola', 'coke', 'fanta', 'sprite', 'tango', 'irn bru', 'lucozade',
+    'ribena', 'robinsons', 'oasis', 'capri sun', 'fruit shoot']],
+  ['Tea & Coffee', ['costa', 'nescafe', 'kenco', 'pg tips', 'yorkshire tea', 'tetley', 'twinings', 'starbucks']],
+  ['Bakery', ['hovis', 'warburtons', 'kingsmill']],
+  ['Cooking & Condiments', ['bisto', 'oxo', 'colmans', 'hellmanns']],
+  ['Personal Care', ['pampers', 'huggies', 'colgate', 'sensodyne', 'oral b', 'nivea', 'gillette', 'tampax']],
+  ['Kitchen & Paper', ['andrex', 'cushelle', 'regina', 'kleenex', 'bacofoil', 'clingfilm']],
+  ['Cleaning', ['fairy', 'persil', 'ariel', 'lenor', 'dettol', 'domestos', 'cif', 'vanish',
+    'zoflora', 'harpic', 'surf']],
+  ['Medicine', ['calpol', 'nurofen', 'lemsip', 'vitabiotics', 'piriton', 'gaviscon', 'rennie', 'strepsils', 'beechams']],
+];
+
+const PRODUCT: Rule[] = [
+  ['Vegetables', ['potato', 'carrot', 'onion', 'broccoli', 'cauliflower', 'cabbage', 'parsnip', 'swede', 'leek', 'sweetcorn',
+    'courgette', 'aubergine', 'pepper', 'mushroom', 'garlic', 'sprout', 'pea', 'green bean', 'butternut', 'beetroot',
+    'celery', 'turnip', 'kale', 'veg', 'vegetable', 'stir fry']],
+  ['Salad & Herbs', ['lettuce', 'salad', 'rocket', 'spinach', 'cucumber', 'tomato', 'spring onion', 'coriander', 'parsley', 'basil',
+    'mint', 'watercress', 'avocado', 'radish']],
+  ['Bakery', ['bread', 'loaf', 'roll', 'bap', 'baguette', 'croissant', 'crumpet', 'muffin', 'bagel', 'wrap', 'tortilla', 'pitta',
+    'naan', 'brioche', 'pain au chocolat', 'teacake', 'scone', 'doughnut', 'donut', 'pie', 'cake', 'tart', 'pastry', 'sausage roll']],
+  ['Dairy', ['milk', 'butter', 'yogurt', 'yoghurt', 'cream', 'egg', 'mousse', 'custard', 'creme fraiche', 'fromage frais',
+    'spread', 'flora', 'lurpak', 'trifle', 'rice pudding']],
+  ['Cheese', ['cheese', 'cheddar', 'mozzarella', 'brie', 'camembert', 'parmesan', 'feta', 'halloumi', 'stilton', 'edam',
+    'red leicester', 'babybel', 'dairylea', 'philadelphia']],
+  ['Deli & Chilled', ['ham', 'salami', 'chorizo', 'pepperoni', 'pate', 'hummus', 'houmous', 'coleslaw', 'dip', 'quiche',
+    'scotch egg', 'pork pie', 'sandwich', 'fresh pasta', 'ready meal', 'pizza', 'lasagne', 'tofu']],
+  ['Meat', ['beef', 'steak', 'mince', 'chicken', 'pork', 'lamb', 'bacon', 'sausage', 'gammon', 'turkey', 'joint', 'burger',
+    'meatball', 'chop', 'drumstick', 'thigh', 'wing', 'brisket', 'duck', 'venison', 'roasting', 'frankfurter']],
+  ['Fish', ['fish', 'salmon', 'cod', 'haddock', 'tuna', 'prawn', 'mackerel', 'sardine', 'trout', 'seabass', 'sea bass', 'scampi',
+    'fish finger', 'crab', 'mussel', 'kipper', 'pollock']],
+  ['Frozen', ['frozen', 'ice cream', 'ice lolly', 'lolly', 'chips', 'oven chips', 'yorkshire pudding', 'potato waffle', 'hash brown',
+    'aunt bessie', 'birds eye', 'mccain', 'magnum', 'cornetto', 'ice']],
+  ['Tins & Packets', ['beans', 'baked beans', 'soup', 'tinned', 'tin', 'chopped tomato', 'tomato puree', 'passata', 'noodle',
+    'pot noodle', 'stuffing', 'chickpea', 'lentil', 'kidney bean', 'tuna chunks', 'spaghetti hoops']],
+  ['Pasta & Rice', ['pasta', 'spaghetti', 'penne', 'fusilli', 'macaroni', 'tagliatelle', 'linguine', 'rice', 'couscous', 'quinoa',
+    'basmati', 'risotto', 'lasagne sheets']],
+  ['Cereals', ['cereal', 'cornflakes', 'corn flakes', 'weetabix', 'porridge', 'oats', 'granola', 'muesli', 'shreddies', 'cheerios',
+    'rice krispies', 'coco pops', 'bran flakes', 'shredded wheat']],
+  ['Cooking & Condiments', ['gravy', 'sauce', 'ketchup', 'mayonnaise', 'mayo', 'mustard', 'vinegar', 'oil', 'olive oil', 'salt',
+    'pepper corn', 'stock', 'stock cube', 'spice', 'herbs', 'seasoning', 'flour', 'sugar', 'honey', 'jam', 'marmalade',
+    'peanut butter', 'chutney', 'pickle', 'paste', 'curry paste', 'pesto', 'dressing', 'baking powder', 'yeast', 'icing']],
+  ['Snacks & Sweets', ['crisps', 'crisp', 'biscuit', 'cookie', 'chocolates', 'chocolate bar', 'sweets', 'sweet', 'snack', 'snack bar',
+    'cereal bar', 'popcorn', 'nuts', 'peanuts', 'pretzel', 'jelly', 'mince pie', 'flapjack', 'brownie', 'digestive', 'shortbread',
+    'wafer', 'toffee', 'fudge', 'mints', 'gum', 'bar', 'cracker', 'rice cake']],
+  ['Soft Drinks', ['juice', 'squash', 'cordial', 'lemonade', 'cola', 'water', 'sparkling water', 'energy drink', 'energy',
+    'smoothie', 'milkshake', 'fizzy']],
+  ['Tea & Coffee', ['tea', 'coffee', 'latte', 'cappuccino', 'espresso', 'tea bags', 'hot chocolate', 'decaf']],
+  ['Alcohol', ['beer', 'lager', 'ale', 'cider', 'wine', 'prosecco', 'champagne', 'gin', 'vodka', 'whisky', 'whiskey', 'rum',
+    'brandy', 'stout', 'ipa', 'spirit', 'liqueur']],
+  ['Cleaning', ['washing up', 'detergent', 'bleach', 'disinfectant', 'cleaner', 'polish', 'washing powder', 'washing liquid',
+    'fabric conditioner', 'dishwasher', 'laundry', 'sponge', 'scourer', 'bin bag', 'bin liner', 'anti bac']],
+  ['Kitchen & Paper', ['toilet roll', 'toilet tissue', 'kitchen roll', 'tissue', 'foil', 'cling film', 'baking paper', 'napkin',
+    'freezer bag', 'sandwich bag', 'paper plate', 'kitchen towel']],
+  ['Personal Care', ['nappy', 'nappies', 'wipes', 'baby wipes', 'shampoo', 'conditioner', 'shower gel', 'soap', 'toothpaste',
+    'toothbrush', 'deodorant', 'razor', 'sanitary', 'tampon', 'lotion', 'moisturiser', 'hand wash', 'body wash', 'cotton wool',
+    'sun cream', 'lip balm']],
+  ['Medicine', ['paracetamol', 'ibuprofen', 'vitamin', 'multivitamin', 'tablet', 'capsule', 'medicine', 'plaster', 'antihistamine',
+    'cough', 'cold and flu', 'throat', 'calpol']],
+];
+
+const FLAVOUR: Rule[] = [
+  ['Fruit', ['apple', 'banana', 'orange', 'pear', 'grape', 'strawberry', 'raspberry', 'blueberry', 'blackberry', 'cherry', 'lemon',
+    'lime', 'mango', 'pineapple', 'melon', 'watermelon', 'kiwi', 'peach', 'nectarine', 'plum', 'satsuma', 'clementine',
+    'easy peeler', 'tangerine', 'grapefruit', 'apricot', 'berry', 'berries', 'fruit', 'guava', 'passion fruit', 'pomegranate']],
+  ['Snacks & Sweets', ['chocolate', 'caramel', 'toffee']],
+];
+
+/** Lower case, accents and apostrophes off, everything else non-alphanumeric a space. */
+function words(text: string): string[] {
+  return text
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/['’`]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .split(' ')
+    .filter(Boolean);
+}
+
+/** "biscuits" ⊇ "biscuit", "potatoes" ⊇ "potato", "berries" ⊇ "berry". */
+function sameWord(token: string, kw: string): boolean {
+  return token === kw || token === `${kw}s` || token === `${kw}es`
+    || (kw.endsWith('y') && token === `${kw.slice(0, -1)}ies`);
+}
+
+/** Index of the last word of the rightmost occurrence of `phrase` in `tokens`, or -1. */
+function lastMatch(tokens: string[], phrase: string[]): number {
+  for (let end = tokens.length - 1; end >= phrase.length - 1; end--) {
+    const start = end - phrase.length + 1;
+    let ok = true;
+    for (let k = 0; k < phrase.length && ok; k++) {
+      // Plural only on the phrase's last word ("baked beans", "fish fingers").
+      ok = k === phrase.length - 1 ? sameWord(tokens[start + k], phrase[k]) : tokens[start + k] === phrase[k];
+    }
+    if (ok) return end;
+  }
+  return -1;
+}
+
+/**
+ * Pet products: the picker has no pet category, and their names carry food
+ * words ("Dog Food Chicken"), so no guess at all beats a wrong one (task 249).
+ */
+const PET = ['dog food', 'cat food', 'pet food', 'puppy food', 'kitten food', 'dog treat', 'cat treat', 'dog biscuit',
+  'cat litter', 'pedigree', 'whiskas', 'felix', 'sheba', 'dreamies', 'bakers complete'];
+
+const compiled = (rules: Rule[]) => rules.flatMap(([cat, kws]) => kws.map(kw => ({ cat, phrase: words(kw) })));
+const TIERS = [compiled(BRAND), compiled(PRODUCT), compiled(FLAVOUR)];
+const PET_PHRASES = PET.map(words);
+
+/** Rules, for the test that checks every target is a picker id. */
+export const CATEGORY_KEYWORD_RULES: ReadonlyArray<Rule> = [...BRAND, ...PRODUCT, ...FLAVOUR];
+
+export function guessCategoryFromName(name: string | null | undefined): CategoryType | null {
+  if (!name) return null;
+  const tokens = words(name);
+  if (tokens.length === 0) return null;
+  if (PET_PHRASES.some(phrase => lastMatch(tokens, phrase) >= 0)) return null;
+  for (const [tierIndex, tier] of TIERS.entries()) {
+    let best: { cat: CategoryType; end: number; len: number } | null = null;
+    for (const { cat, phrase } of tier) {
+      const end = lastMatch(tokens, phrase);
+      if (end < 0) continue;
+      // Brands: first in the name decides (a brand leads the name). Products
+      // and flavours: rightmost wins; at the same end, the longer phrase.
+      const better = !best
+        || (tierIndex === 0 ? end - phrase.length < best.end - best.len
+          : end > best.end || (end === best.end && phrase.length > best.len));
+      if (better) best = { cat, end, len: phrase.length };
+    }
+    if (best) return best.cat;
+  }
+  return null;
+}

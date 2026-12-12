@@ -13,6 +13,7 @@ import { ReceiptData } from '../models/types';
 import { SPACING, RADIUS, TYPOGRAPHY, ANIMATION, NUMERIC } from '../styles/theme';
 import type { Theme } from '../styles/theme';
 import { useTheme } from '../contexts/ThemeContext';
+import { formatGBP } from '../utils/money';
 
 interface ReceiptPreviewOverlayProps {
   state: 'idle' | 'loading' | 'success' | 'error';
@@ -20,7 +21,6 @@ interface ReceiptPreviewOverlayProps {
   totalAmount?: number | null;
   merchantName?: string | null;
   purchaseDate?: string | null;
-  currency?: string | null;
   error: string | null;
   onConfirm: () => void;
   onRetake: () => void;
@@ -65,7 +65,6 @@ const ReceiptPreviewOverlay: React.FC<ReceiptPreviewOverlayProps> = ({
   totalAmount,
   merchantName,
   purchaseDate,
-  currency,
   error,
   onConfirm,
   onRetake,
@@ -156,7 +155,7 @@ const ReceiptPreviewOverlay: React.FC<ReceiptPreviewOverlayProps> = ({
                 label="Total"
                 value={
                   totalAmount != null
-                    ? `${currency || '£'}${totalAmount.toFixed(2)}`
+                    ? formatGBP(totalAmount)
                     : null
                 }
                 icon="cash-outline"

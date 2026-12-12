@@ -111,6 +111,25 @@ class ImageStorageManager {
   }
 
   /**
+   * Drop an upload that ran out of retries. A rescan still waiting to replace
+   * an uploaded photo kept the list on the old one; with the upload given up
+   * the list points at the new capture instead, as a first scan does, so this
+   * phone shows the receipt it scanned rather than the one it replaced. The
+   * old photo is not deleted. Runs under the list's lock.
+   */
+  private async giveUp(upload: QueuedUpload): Promise<void> {
+    await this.withListLock(upload.listId, async () => {
+      const list = await LocalStorageManager.getList(upload.listId);
+      const queue = await this.getUploadQueue();
+      if (upload.replacesPath && this.isWanted(upload, list, queue) && list.receiptUrl === upload.replacesPath) {
+        await ShoppingListManager.updateList(upload.listId, { receiptUrl: upload.filePath })
+          .catch(err => this.report(err, 'ImageStorageManager give-up relink'));
+      }
+      await this.removeFromQueue(upload.id);
+    });
+  }
+
+  /**
    * Take an entry off the queue. The image it replaced is deleted once
    * nothing refers to it: not the list, and no other queued capture of it.
    * Runs under the list's lock.
@@ -307,14 +326,11 @@ class ImageStorageManager {
           filePath: upload.filePath,
           error: 'Max retries exceeded',
         });
-        // Dropping it would leave the list on a path into this phone's
-        // cache, which no other device can load. It stays queued for the
-        // next reconnect or start, reported once.
-        if (upload.retryCount === ImageStorageManager.MAX_RETRIES) {
-          this.report(error, 'ImageStorageManager upload out of retries');
-          upload.retryCount++;
-          await this.updateQueueItem(upload);
-        }
+        // Out of retries: given up, reported once. Kept queued, it was sent
+        // again on every app start for good, and with no Storage bucket for
+        // receipts every send fails (task 248 L2).
+        this.report(error, 'ImageStorageManager upload out of retries');
+        await this.giveUp(upload);
       }
     }
 

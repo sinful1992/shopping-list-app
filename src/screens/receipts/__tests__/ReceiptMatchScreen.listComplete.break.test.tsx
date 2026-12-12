@@ -47,6 +47,7 @@ jest.mock('../../../contexts/UserContext', () => {
 jest.mock('../../../services/ShoppingListManager', () => ({
   __esModule: true,
   default: {
+    carriedListName: jest.fn((name: string) => `Fri, 11 Dec 2026 (from ${name})`),
     getListById: jest.fn(),
     deleteList: jest.fn(),
     updateList: jest.fn(),
@@ -71,7 +72,7 @@ jest.mock('../../../services/NotificationManager', () => ({
 jest.mock('../../../services/CrashReporting', () => ({ __esModule: true, default: { recordError: jest.fn(), log: jest.fn() } }));
 jest.mock('../../../services/CategoryHistoryService', () => ({
   __esModule: true,
-  default: { getSuggestedCategory: jest.fn(async () => null) },
+  default: { suggestReceiptCategory: jest.fn(async () => null) },
 }));
 jest.mock('../../../services/LocalStorageManager', () => ({
   __esModule: true,

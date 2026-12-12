@@ -25,6 +25,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import type { Theme } from '../../styles/theme';
 import { NUMERIC } from '../../styles/theme';
 import Icon from 'react-native-vector-icons/Ionicons';
+import { formatGBP } from '../../utils/money';
 
 /**
  * HistoryScreen
@@ -338,7 +339,7 @@ const HistoryScreen = () => {
     const dateWithStore = item.storeName ? `${date} / ${item.storeName}` : date;
 
     const total = item.totalAmount != null
-      ? `${item.currency || '£'}${item.totalAmount.toFixed(2)}`
+      ? formatGBP(item.totalAmount)
       : 'No total';
 
     return (

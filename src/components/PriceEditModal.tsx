@@ -16,6 +16,7 @@ import { RADIUS, SPACING, TYPOGRAPHY, NUMERIC } from '../styles/theme';
 import type { Theme } from '../styles/theme';
 import { useTheme } from '../contexts/ThemeContext';
 import Icon from 'react-native-vector-icons/Ionicons';
+import { formatGBP } from '../utils/money';
 
 interface PriceEditModalProps {
   visible: boolean;
@@ -77,7 +78,7 @@ const PriceEditModal: React.FC<PriceEditModalProps> = ({
   const saveLabel = price.trim() === ''
     ? 'Clear Price'
     : hasValidPrice
-    ? `Set £${priceValue!.toFixed(2)}`
+    ? `Set ${formatGBP(priceValue!)}`
     : 'Save';
 
   return (
@@ -115,7 +116,7 @@ const PriceEditModal: React.FC<PriceEditModalProps> = ({
               style={styles.chip}
               onPress={() => setPrice(p.toString())}
             >
-              <Text style={styles.chipText}>£{p.toFixed(2)}</Text>
+              <Text style={styles.chipText}>{formatGBP(p)}</Text>
             </TouchableOpacity>
           ))}
         </View>
