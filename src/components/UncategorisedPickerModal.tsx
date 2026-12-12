@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView, ActivityIndicator } from 'react-native';
 import CategoryService, { Category, CategoryGroup } from '../services/CategoryService';
 import ModalBottomSheet from './ModalBottomSheet';
@@ -36,10 +36,13 @@ const UncategorisedPickerModal: React.FC<Props> = ({ visible, names, onPick, onC
   const [picked, setPicked] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // State is read from the render's closure, so two taps in one frame both
+  // saw saving=false and wrote two picks (linus #18152). The ref is not.
+  const busy = useRef(false);
 
   // A new opening (or a reloaded list) starts again at the largest name.
   useEffect(() => {
-    if (visible) { setIndex(0); setPicked(0); setSaving(false); setError(null); }
+    if (visible) { setIndex(0); setPicked(0); setSaving(false); setError(null); busy.current = false; }
   }, [visible, names]);
 
   const groups = useMemo(() => {
@@ -53,10 +56,11 @@ const UncategorisedPickerModal: React.FC<Props> = ({ visible, names, onPick, onC
   }, []);
 
   const entry = index < names.length ? names[index] : null;
-  const close = () => { if (!saving) onClose(picked); };
+  const close = () => { if (!busy.current) onClose(picked); };
 
   const pick = async (category: string) => {
-    if (!entry || saving) return;
+    if (!entry || busy.current) return;
+    busy.current = true;
     setSaving(true);
     setError(null);
     try {
@@ -68,12 +72,13 @@ const UncategorisedPickerModal: React.FC<Props> = ({ visible, names, onPick, onC
     } catch (err: any) {
       setError(err?.message || 'Could not save that category');
     } finally {
+      busy.current = false;
       setSaving(false);
     }
   };
 
   const skip = () => {
-    if (saving) return;
+    if (busy.current) return;
     if (index + 1 >= names.length) onClose(picked);
     else setIndex(index + 1);
   };

@@ -189,3 +189,18 @@ it('real aggregation, Sat 5 Dec with no chosen categories: no ring slices, the w
   expect(texts(r)).toContain('1 of 5 not categorised');
   act(() => r.unmount());
 });
+
+it('two taps in the same frame write one pick (linus #18152)', async () => {
+  let release!: () => void;
+  CHS.setCategoryForName.mockImplementationOnce(() => new Promise<number>(res => { release = () => res(1); }));
+  const r = await mount(summary({}));
+  await press(r, /tap to set/);
+  const other = pressable(r, /^📦Other$/);
+  const fruit = pressable(r, /Fruit$/);
+  await act(async () => { other.props.onPress(); fruit.props.onPress(); pressable(r, /^Skip$/).props.onPress(); });
+  await act(async () => { release(); await Promise.resolve(); });
+  expect(CHS.setCategoryForName).toHaveBeenCalledTimes(1);
+  expect(CHS.setCategoryForName).toHaveBeenCalledWith('g', 'Fox mints', 'Other', ['i1', 'i2']);
+  expect(texts(r)).toContain('2 of 2 not categorised');
+  act(() => r.unmount());
+});
