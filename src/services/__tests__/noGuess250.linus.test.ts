@@ -5,7 +5,7 @@
  *    the totals and is listed by name.
  * 3. setCategoryForName: a person's pick is remembered for the name and fills
  *    only items that still have no category.
- * 23 of these 24 fail on dev f1d00f8; the normalised-key lookup is a guard.
+ * All but the normalised-key lookup and the plain check-off guards fail on dev f1d00f8.
  */
 const mockLSM = {
   getCategoryHistoryForItem: jest.fn(),
@@ -247,6 +247,54 @@ describe('3. setCategoryForName: a pick is remembered and fills only empty categ
   it('a name with / . # gets a safe Firebase key', async () => {
     await pick('Bread/Rolls.#2', 'Bakery', []);
     expect(mockRef).toHaveBeenCalledWith(expect.anything(), '/familyGroups/fam/categoryHistory/bread_rolls__2/Bakery');
+  });
+
+  it('a pick beats an old saved guess with more uses, on the very next receipt (ada #18150)', async () => {
+    // A stateful fake history: what the pick writes is what the next lookup reads.
+    const store: Array<{ id: string; category: string; usageCount: number; lastUsedAt: number }> = [
+      { id: 'g1', category: 'Fruit', usageCount: 2, lastUsedAt: 5 },
+    ];
+    mockLSM.getCategoryHistoryForItem.mockImplementation(async () => store.map(r => ({ ...r })));
+    mockLSM.saveCategoryHistory.mockImplementation(async (r: any) => { store.push({ ...r }); });
+    mockLSM.updateCategoryHistory.mockImplementation(async (id: string, u: any) => {
+      Object.assign(store.find(r => r.id === id)!, u);
+    });
+    await expect(CategoryHistoryService.suggestReceiptCategory('fam', 'Fox Mints')).resolves.toBe('Fruit');
+    await pick('Fox Mints', 'Snacks & Sweets', []);
+    expect(store.find(r => r.category === 'Snacks & Sweets')!.usageCount).toBe(3);
+    await expect(CategoryHistoryService.suggestReceiptCategory('fam', '  fox MINTS')).resolves.toBe('Snacks & Sweets');
+  });
+
+  it('an existing record for the picked category is raised above the others', async () => {
+    mockLSM.getCategoryHistoryForItem.mockResolvedValue([rec('Alcohol', 1), rec('Fruit', 5), rec('Other', 3)]);
+    await pick('Cider', 'Alcohol', []);
+    expect(mockLSM.updateCategoryHistory).toHaveBeenCalledWith('h-Alcohol', expect.objectContaining({ usageCount: 6 }));
+  });
+
+  it('Firebase gets the same floor: max(current + 1, others + 1)', async () => {
+    mockLSM.getCategoryHistoryForItem.mockResolvedValue([rec('Fruit', 5)]);
+    await pick('Cider', 'Alcohol', []);
+    const update = mockTx.mock.calls[0][1] as (c: any) => any;
+    expect(update(null).usageCount).toBe(6);
+    expect(update({ usageCount: 1, lastUsedAt: 1, createdAt: 1 }).usageCount).toBe(6);
+    expect(update({ usageCount: 9, lastUsedAt: 1, createdAt: 1 }).usageCount).toBe(10);
+    expect(update({ usageCount: 9, lastUsedAt: 1, createdAt: 1 }).createdAt).toBe(1);
+  });
+
+  it('a check-off (recordCategoryUsage with no floor) still adds exactly one use', async () => {
+    mockLSM.getCategoryHistoryForItem.mockResolvedValue([rec('Fruit', 5), rec('Alcohol', 1)]);
+    await CategoryHistoryService.recordCategoryUsage('fam', 'Cider', 'Alcohol');
+    expect(mockLSM.updateCategoryHistory).toHaveBeenCalledWith('h-Alcohol', expect.objectContaining({ usageCount: 2 }));
+    const update = mockTx.mock.calls[0][1] as (c: any) => any;
+    expect(update({ usageCount: 1, lastUsedAt: 1, createdAt: 1 }).usageCount).toBe(2);
+    expect(update(null).usageCount).toBe(1);
+  });
+
+  it('a failing local history store does not throw, and the items are still filled', async () => {
+    mockLSM.getCategoryHistoryForItem.mockRejectedValue(new Error('db closed'));
+    mockLSM.getItem.mockResolvedValue({ id: 'a', category: null });
+    await expect(pick('Cider', 'Alcohol', ['a'])).resolves.toBe(1);
+    expect(mockBatch).toHaveBeenCalledWith([{ id: 'a', updates: { category: 'Alcohol' } }]);
   });
 
   it('after a pick, the next receipt with that name gets it', async () => {

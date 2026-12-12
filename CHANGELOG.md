@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- 1.56.56: the "not categorised" picker writes one pick when a category is tapped twice in the same moment (linus review #18152): the guard is a ref, not state read from the render. Merges linus's 1.56.55.
+- 1.56.55: a category picked for a name in Analytics wins that name's next receipt at once (task 250, ada's review): the pick gets one use more than any other category the name had, an old saved guess included. A check-off still adds one use. Nothing is deleted.
 - 1.56.54: drops an unused re-export of EVERYTHING_ELSE from AnalyticsScreen (knip, pre-push).
 - 1.56.53: Analytics shows what is not categorised and lets you set it (task 250). The category ring holds only categories a person chose; a chosen Other is an ordinary slice, and the leftover of Total spent is no longer drawn as a grey "Other". Under the ring, "£X not categorised · tap to set" opens a picker one item name at a time (largest £ first, Skip and Done write nothing); a pick is remembered for that name, fills its uncategorised lines and reloads Analytics. Money with no item lines shows as "£X not categorised" without the tap. Merges linus's 1.56.52.
 - 1.56.52: the app no longer guesses categories (task 250). A scanned receipt line gets the matched list item's category or the family's past choice for that name (Other included), else none. Analytics keeps every pound in Total spent, but the category ring shows only chosen categories, with no automatic Other; uncategorised money is reported apart, per name, and a pick for a name is remembered and fills that name's uncategorised lines (never one a person set).

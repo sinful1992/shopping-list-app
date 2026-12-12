@@ -77,10 +77,11 @@ test('legacy or junk category, blank name: throws, writes nothing', async () => 
   expect(mockLSM.updateItemsBatch).not.toHaveBeenCalled();
 });
 
-test('known limit: an old saved guess used more often still beats a single pick', async () => {
+test('an old saved guess used more often loses to a single pick (linus 1.56.55)', async () => {
   history.push({ id: 'old', familyGroupId: 'g', itemNameNormalized: 'fox mints', category: 'Salad & Herbs', usageCount: 2, lastUsedAt: 1, createdAt: 1 });
   await CategoryHistoryService.setCategoryForName('g', 'Fox mints', 'Other', ['a']);
-  expect(await CategoryHistoryService.suggestReceiptCategory('g', 'Fox mints')).toBe('Salad & Herbs');
+  expect(await CategoryHistoryService.suggestReceiptCategory('g', 'Fox mints')).toBe('Other');
+  expect(history.find(h => h.category === 'Other').usageCount).toBe(3);
 });
 
 test('whitespace-only category on an item counts as empty and is filled', async () => {
