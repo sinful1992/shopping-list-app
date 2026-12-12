@@ -36,7 +36,6 @@ import { formatGBP } from '../../utils/money';
 
 const screenWidth = Dimensions.get('window').width;
 
-export { EVERYTHING_ELSE } from './categoryPie';
 
 const PieCenterLabel = ({ totalSpent, containerStyle, totalStyle, labelStyle }: {
   totalSpent: number;
