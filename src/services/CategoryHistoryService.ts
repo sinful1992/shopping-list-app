@@ -16,7 +16,9 @@ class CategoryHistoryService {
   async recordCategoryUsage(
     familyGroupId: string,
     itemName: string,
-    category: string | null
+    category: string | null,
+    /** The count is raised to at least this (a person's pick, task 250). */
+    minUsageCount = 0
   ): Promise<void> {
     if (!category) return; // Don't track items without categories
 
@@ -35,7 +37,7 @@ class CategoryHistoryService {
       if (existing) {
         // Increment usage count
         await LocalStorageManager.updateCategoryHistory(existing.id, {
-          usageCount: existing.usageCount + 1,
+          usageCount: Math.max(existing.usageCount + 1, minUsageCount),
           lastUsedAt: Date.now(),
         });
       } else {
@@ -45,14 +47,14 @@ class CategoryHistoryService {
           familyGroupId,
           itemNameNormalized: normalized,
           category,
-          usageCount: 1,
+          usageCount: Math.max(1, minUsageCount),
           lastUsedAt: Date.now(),
           createdAt: Date.now(),
         });
       }
 
       // Sync to Firebase
-      await this.syncCategoryToFirebase(familyGroupId, normalized, category);
+      await this.syncCategoryToFirebase(familyGroupId, normalized, category, minUsageCount);
     } catch {
       // Don't throw - this is a background operation that shouldn't break the main flow
     }
@@ -65,7 +67,8 @@ class CategoryHistoryService {
   private async syncCategoryToFirebase(
     familyGroupId: string,
     itemNameNormalized: string,
-    category: string
+    category: string,
+    minUsageCount = 0
   ): Promise<void> {
     try {
       const itemHash = this.hashItemName(itemNameNormalized);
@@ -79,14 +82,14 @@ class CategoryHistoryService {
       await runTransaction(categoryRef, (current) => {
         if (current === null) {
           return {
-            usageCount: 1,
+            usageCount: Math.max(1, minUsageCount),
             lastUsedAt: Date.now(),
             createdAt: Date.now(),
           };
         }
         return {
           ...current,
-          usageCount: (current.usageCount || 0) + 1,
+          usageCount: Math.max((current.usageCount || 0) + 1, minUsageCount),
           lastUsedAt: Date.now(),
           createdAt: typeof current.createdAt === 'number' ? current.createdAt : Date.now(),
         };
@@ -205,7 +208,19 @@ class CategoryHistoryService {
       throw new Error(`Unknown category: ${category}`);
     }
 
-    await this.recordCategoryUsage(familyGroupId, name, category);
+    // A pick outranks whatever the name had before, an old saved guess
+    // included: it gets one use more than any other category for that name,
+    // so the next receipt with this name gets it at once.
+    let others = 0;
+    try {
+      const history = await LocalStorageManager.getCategoryHistoryForItem(familyGroupId, name.toLowerCase().trim());
+      for (const r of history) {
+        if (r.category !== category && r.usageCount > others) others = r.usageCount;
+      }
+    } catch {
+      others = 0;
+    }
+    await this.recordCategoryUsage(familyGroupId, name, category, others + 1);
 
     const ids = Array.from(new Set(itemIds || []));
     const current = await Promise.all(ids.map((id) => LocalStorageManager.getItem(id)));
