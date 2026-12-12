@@ -19,6 +19,8 @@ jest.mock('react-native-gifted-charts', () => {
   };
 });
 jest.mock('react-native-vector-icons/Ionicons', () => 'Icon');
+jest.mock('react-native-linear-gradient', () => 'LinearGradient');
+jest.mock('../../../services/CategoryHistoryService', () => ({ __esModule: true, default: { setCategoryForName: jest.fn() } }));
 jest.mock('@react-navigation/native', () => ({ useFocusEffect: () => {} }));
 const mockUser = { uid: 'u', familyGroupId: 'g' };
 jest.mock('../../../contexts/UserContext', () => ({ useUser: () => mockUser }));
@@ -39,10 +41,13 @@ const AS = jest.requireMock('../../../services/AnalyticsService').default;
 
 const list = { id: 'l1', name: 'Sat', familyGroupId: 'g', createdAt: Date.now(), completedAt: Date.now(), status: 'completed',
   totalAmount: 16.91, storeName: 'Tesco', currency: 'GBP' } as unknown as ShoppingList;
-const it_ = (name: string, price: number) => ({ id: name, listId: 'l1', name, price, checked: true, category: null } as unknown as Item);
+// Categories a person chose (task 250: a line with none is not a slice).
+const it_ = (name: string, price: number, category: string) =>
+  ({ id: name, listId: 'l1', name, price, checked: true, category } as unknown as Item);
 const items = [
-  it_("Aunt Bessie's Yorkshire Puddings", 1.75), it_('Baking Potatoes 2kg', 1.85), it_('Large Beef Roasting Joint', 11.29),
-  it_('Old Mout Cider Kiwi & Lime', 2.5), it_('Old Mout Cider Pineapple & Raspberry', 2.5),
+  it_("Aunt Bessie's Yorkshire Puddings", 1.75, 'Frozen'), it_('Baking Potatoes 2kg', 1.85, 'Vegetables'),
+  it_('Large Beef Roasting Joint', 11.29, 'Meat'),
+  it_('Old Mout Cider Kiwi & Lime', 2.5, 'Alcohol'), it_('Old Mout Cider Pineapple & Raspberry', 2.5, 'Alcohol'),
 ];
 
 const flat = (c: unknown): string => Array.isArray(c) ? c.map(flat).join('') : (typeof c === 'string' || typeof c === 'number') ? String(c) : '';

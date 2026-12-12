@@ -1,6 +1,7 @@
 /**
- * Task 248 A7 + L3: Analytics "Total spent" and "Spending by category" are one
- * figure, and receipt lines with no category are placed by their words.
+ * Task 248 A7: Analytics "Total spent" and "Spending by category" are one
+ * figure. Task 250: a line with no category is not guessed and not put under
+ * Other; the ring plus "not categorised" is that figure.
  * Fixture: the family's Sat 5 Dec trip — five receipt lines summing to £19.89,
  * paid £16.91 after savings, every line category null (as on 1.56.26).
  */
@@ -18,7 +19,8 @@ const item = (listId: string, name: string, price: number | null, over: Partial<
   id: `i${++n}`, listId, name, quantity: null, price, checked: true, createdBy: 'u', createdAt: 0, updatedAt: 0,
   syncStatus: 'synced', category: null, ...over,
 } as Item);
-const sumCats = (s: ReturnType<typeof buildAnalyticsSummary>) => s.categoryBreakdown.reduce((a, c) => a + c.totalSpent, 0);
+const sumCats = (s: ReturnType<typeof buildAnalyticsSummary>) =>
+  s.categoryBreakdown.reduce((a, c) => a + c.totalSpent, 0) + s.uncategorisedTotal;
 
 const sat5 = list({ totalAmount: 16.91 });
 const sat5Items = [
@@ -37,18 +39,24 @@ describe('Analytics totals agree (task 248 A7)', () => {
     expect(s.itemisedTotal).toBeCloseTo(16.91, 2);
     expect(s.unitemisedTotal).toBeCloseTo(0, 2);
     expect(s.savingsTotal).toBeCloseTo(2.98, 2);
-    const pct = s.categoryBreakdown.reduce((a, c) => a + c.percentage, 0);
-    expect(pct).toBeCloseTo(100, 5);
+    // Chosen categories on 3 of the 5 lines: the ring's % is of those 3.
+    const cats = ['Frozen', 'Vegetables', 'Meat', null, null];
+    const chosen = sat5Items.map((it, k) => ({ ...it, category: cats[k] }));
+    const c = buildAnalyticsSummary([sat5], new Map([[sat5.id, chosen]]));
+    expect(sumCats(c)).toBeCloseTo(16.91, 2);
+    expect(c.categoryBreakdown.reduce((a, x) => a + x.percentage, 0)).toBeCloseTo(100, 5);
+    expect(c.uncategorisedTotal).toBeCloseTo(16.91 * 5 / 19.89, 5);
   });
 
-  it('receipt lines with no category are placed by their words, not "Other"', () => {
+  it('receipt lines with no category are not guessed and not "Other" (task 250)', () => {
     const s = buildAnalyticsSummary([sat5], new Map([[sat5.id, sat5Items]]));
-    const cats = Object.fromEntries(s.categoryBreakdown.map(c => [c.category, c.itemCount]));
-    expect(cats).toEqual({ Frozen: 1, Vegetables: 1, Meat: 1, Alcohol: 2 });
-    expect(cats[OTHER_CATEGORY]).toBeUndefined();
+    expect(s.categoryBreakdown).toEqual([]);
+    expect(s.categoryBreakdown.find(c => c.category === OTHER_CATEGORY)).toBeUndefined();
+    expect(s.uncategorisedTotal).toBeCloseTo(16.91, 2);
+    expect(s.uncategorisedNames).toHaveLength(5); // the two Old Mout ciders are two names
   });
 
-  it('keeps a category the item already has over the guess', () => {
+  it('keeps a category the item already has', () => {
     const l = list({ totalAmount: 3 });
     const s = buildAnalyticsSummary([l], new Map([[l.id, [item(l.id, 'Milk 4 pints', 3, { category: 'Cheese' })]]]));
     expect(s.categoryBreakdown[0].category).toBe('Cheese');

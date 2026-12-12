@@ -1,6 +1,5 @@
 import { Item, ShoppingList } from '../models/types';
 import { itemGroupKey } from '../utils/itemGrouping';
-import { guessCategoryFromName } from './CategoryService';
 
 /**
  * Pure aggregation behind AnalyticsService.
@@ -71,6 +70,25 @@ export interface AnalyticsSummary {
    * before. Shown so the category ring can say why its lines were scaled.
    */
   savingsTotal: number;
+  /**
+   * Task 250: paid (after the per-trip scale) on bought lines nobody gave a
+   * category. In totalSpent and itemisedTotal, not in categoryBreakdown.
+   * Not unitemisedTotal, which is trip money with no line at all.
+   */
+  uncategorisedTotal: number;
+  /** The names behind uncategorisedTotal, so a person can set each one. */
+  uncategorisedNames: UncategorisedName[];
+}
+
+export interface UncategorisedName {
+  /** The most-used spelling, for display. */
+  name: string;
+  /** name.toLowerCase().trim(): the key the family's category history uses. */
+  key: string;
+  /** Paid, after the per-trip savings scale. */
+  total: number;
+  /** The bought items with no category, to set when a person picks one. */
+  itemIds: string[];
 }
 
 export interface AggregationOptions {
@@ -99,10 +117,8 @@ const DEFAULT_TOP_ITEMS = 10;
 export const UNKNOWN_STORE = 'Unknown';
 
 /**
- * The bucket for items with no category set — and a category the user can
- * genuinely be shown, unlike UNKNOWN_STORE. Exported because the pie appends
- * a slice of the same name for spend it could not place, and the two must be
- * one slice rather than two rows both labelled "Other".
+ * The 'Other' category id. Since task 250 it is only ever a category a person
+ * picked: a line with no category is uncategorised, never filed under Other.
  */
 export const OTHER_CATEGORY = 'Other';
 
@@ -234,6 +250,8 @@ export function buildAnalyticsSummary(
   let itemisedTotal = 0;
   let savingsTotal = 0;
   let itemsPurchased = 0;
+  let uncategorisedTotal = 0;
+  const uncategorised = new Map<string, { total: number; itemIds: string[]; spellings: Map<string, number> }>();
   const storeData: { [store: string]: { total: number; count: number } } = {};
   const categoryData: { [category: string]: { total: number; count: number } } = {};
   const trendData = new Map<number, { amount: number; count: number }>();
@@ -301,9 +319,23 @@ export function buildAnalyticsSummary(
       group.totalSpent += spent;
       group.spellings.set(item.name, (group.spellings.get(item.name) ?? 0) + 1);
 
-      // An item with no category (every receipt line before 1.56.28 — task 248
-      // L3) is placed by its words for this view only; nothing is written back.
-      const category = item.category || guessCategoryFromName(item.name) || OTHER_CATEGORY;
+      // Task 250: only a category a person chose goes in the ring. A line
+      // with none is not guessed and not put under Other; it stays in the
+      // totals and is listed so a person can set it.
+      const category = item.category && item.category.trim() ? item.category : null;
+      if (!category) {
+        uncategorisedTotal += paid;
+        const nameKey = (item.name || '').toLowerCase().trim();
+        let entry = uncategorised.get(nameKey);
+        if (!entry) {
+          entry = { total: 0, itemIds: [], spellings: new Map() };
+          uncategorised.set(nameKey, entry);
+        }
+        entry.total += paid;
+        entry.itemIds.push(item.id);
+        entry.spellings.set(item.name, (entry.spellings.get(item.name) ?? 0) + 1);
+        continue;
+      }
       if (!categoryData[category]) categoryData[category] = { total: 0, count: 0 };
       categoryData[category].total += paid;
       categoryData[category].count += 1;
@@ -345,9 +377,11 @@ export function buildAnalyticsSummary(
     .map(([date, data]) => ({ date, amount: data.amount, tripCount: data.count }))
     .sort((a, b) => a.date - b.date);
 
-  // Against the itemised total, not the receipt total: the two are different
-  // numbers (receipts carry unitemised spend), and dividing by the wrong one
-  // gave a breakdown that did not add up to 100%.
+  // Against the categorised total, not the receipt total: receipts carry
+  // unitemised spend and (task 250) uncategorised lines, neither of which is
+  // in the ring, and dividing by the wrong one gave a breakdown that did not
+  // add up to 100%.
+  const categorisedTotal = Object.values(categoryData).reduce((sum, data) => sum + data.total, 0);
   // A category whose spend scaled to nothing (a £0.00 or refunded trip) is
   // not shown as a "£0.00 0%" row.
   const categoryBreakdown: CategorySpending[] = Object.entries(categoryData)
@@ -356,7 +390,7 @@ export function buildAnalyticsSummary(
       category,
       totalSpent: data.total,
       itemCount: data.count,
-      percentage: safeDiv(data.total, itemisedTotal) * 100,
+      percentage: safeDiv(data.total, categorisedTotal) * 100,
     }))
     .sort((a, b) => b.totalSpent - a.totalSpent);
 
@@ -377,6 +411,17 @@ export function buildAnalyticsSummary(
     // the clamp stays because a negative slice renders as garbage.
     unitemisedTotal: Math.max(0, totalSpent - itemisedTotal),
     savingsTotal,
+    uncategorisedTotal,
+    uncategorisedNames: Array.from(uncategorised.entries())
+      .map(([key, data]) => ({
+        name: mostUsedSpelling(data.spellings),
+        key,
+        total: data.total,
+        itemIds: data.itemIds,
+      }))
+      // A nameless line can't be remembered by name; it stays in the total.
+      .filter(entry => entry.key !== '' && entry.total >= 0.005)
+      .sort((a, b) => b.total - a.total),
   };
 }
 

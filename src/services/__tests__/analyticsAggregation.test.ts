@@ -154,13 +154,16 @@ describe('buildAnalyticsSummary', () => {
       expect(sum).toBeCloseTo(100);
     });
 
-    // A name its words can place goes there instead (task 248, see analyticsTotals.linus.test.ts).
-    it('files an uncategorised item its name cannot place under Other', () => {
+    // Task 250: no guess and no auto-Other (see noGuess250.linus.test.ts).
+    it('leaves an uncategorised item out of the breakdown but in the totals', () => {
       const list = makeList({ totalAmount: 2 });
       const items = [makeItem(list.id, { name: 'Xyzzy', price: 2, category: null })];
 
-      expect(buildAnalyticsSummary([list], index([list, items])).categoryBreakdown[0].category)
-        .toBe('Other');
+      const summary = buildAnalyticsSummary([list], index([list, items]));
+      expect(summary.categoryBreakdown).toEqual([]);
+      expect(summary.uncategorisedTotal).toBe(2);
+      expect(summary.itemisedTotal).toBe(2);
+      expect(summary.totalSpent).toBe(2);
     });
   });
 

@@ -1,7 +1,7 @@
 import LocalStorageManager from './LocalStorageManager';
 import { v4 as uuidv4 } from 'uuid';
 import { getDatabase, ref, runTransaction } from '@react-native-firebase/database';
-import { guessCategoryFromName } from './CategoryService';
+import CategoryService from './CategoryService';
 
 /**
  * CategoryHistoryService
@@ -161,29 +161,63 @@ class CategoryHistoryService {
   }
 
   /**
-   * Category for an item added from a receipt (task 248 L3): the matched list
-   * item's category, then the family's history for that exact name, then a
-   * guess from the name's words. null when none of them knows.
+   * Category for an item added from a receipt: only a category a person chose.
+   * The matched list item's category, then the family's history for that exact
+   * name, else null ("not categorised").
    *
-   * Never 'Other': receipt items are checked on Apply, which records their
-   * category into the family's history (ItemManager.recordPurchase), and a
-   * stored 'Other' would then win the history step for that name for good.
-   * For the same reason a history of only 'Other' is passed over here.
+   * Task 250: no guess from the name's words. Receipt items are checked on
+   * Apply, which records their category into the family's history
+   * (ItemManager.recordPurchase), so a guess saved here became "chosen" for
+   * that name for good. 'Other' is a category a person can pick, so a matched
+   * or remembered 'Other' is kept.
    */
   async suggestReceiptCategory(
     familyGroupId: string,
     name: string,
     matchedCategory?: string | null
   ): Promise<string | null> {
-    if (matchedCategory && matchedCategory !== 'Other') return matchedCategory;
-    let history: string | null = null;
+    if (matchedCategory && matchedCategory.trim()) return matchedCategory;
+    if (!name || !name.trim()) return null;
     try {
-      history = await this.getSuggestedCategory(familyGroupId, name);
+      return await this.getSuggestedCategory(familyGroupId, name);
     } catch {
-      history = null;
+      return null;
     }
-    if (history && history !== 'Other') return history;
-    return guessCategoryFromName(name);
+  }
+
+  /**
+   * A person picked `category` for `name` (Analytics "not categorised · tap to
+   * set"): remember it for that name, then put it on the given bought items
+   * that still have no category. An item that has a category is never
+   * overwritten. Returns how many items changed.
+   *
+   * Throws, writing nothing, on an empty name or a category the picker does
+   * not offer ('Other' is offered).
+   */
+  async setCategoryForName(
+    familyGroupId: string,
+    name: string,
+    category: string,
+    itemIds: string[]
+  ): Promise<number> {
+    if (!name || !name.trim()) throw new Error('Item name is required');
+    if (!CategoryService.getPickerCategories().some((c) => c.id === category)) {
+      throw new Error(`Unknown category: ${category}`);
+    }
+
+    await this.recordCategoryUsage(familyGroupId, name, category);
+
+    const ids = Array.from(new Set(itemIds || []));
+    const current = await Promise.all(ids.map((id) => LocalStorageManager.getItem(id)));
+    const updates = current
+      .filter((item): item is NonNullable<typeof item> => !!item && !(item.category && item.category.trim()))
+      .map((item) => ({ id: item.id, updates: { category } }));
+    if (updates.length === 0) return 0;
+
+    // Lazy: ItemManager imports this service.
+    const ItemManager = require('./ItemManager').default;
+    const changed = await ItemManager.updateItemsBatch(updates);
+    return Array.isArray(changed) ? changed.length : updates.length;
   }
 }
 

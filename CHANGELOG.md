@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- 1.56.52: the app no longer guesses categories (task 250). A scanned receipt line gets the matched list item's category or the family's past choice for that name (Other included), else none. Analytics keeps every pound in Total spent, but the category ring shows only chosen categories, with no automatic Other; uncategorised money is reported apart, per name, and a pick for a name is remembered and fills that name's uncategorised lines (never one a person set).
 - 1.56.51: two more receipt names get a category (task 249): frankfurters go to Meat and Fox's biscuits ("FOX'S GOLDEN CRM") to Snacks & Sweets. Pet food ("Dog food", "PEDIGREE Dog Food Chicken") is no longer guessed as Meat or Fish from its flavour; it stays unplaced, since the picker has no pet category.
 - 1.56.50: merges linus's 1.56.49 (Analytics ring: Everything else) into the task 248 branch.
 - 1.56.49: the Analytics category ring no longer shows "Other" swollen by smaller categories (task 248, found on the emulator: "Other £57.20" for a month with about £9 uncategorised). Up to six named categories are shown, then "Other"; with more than that, the top five and one grey "Everything else" slice.
