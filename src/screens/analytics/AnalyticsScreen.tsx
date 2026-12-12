@@ -16,7 +16,10 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useAlert } from '../../contexts/AlertContext';
 import { LineChart, BarChart, PieChart } from 'react-native-gifted-charts';
 import AnalyticsService, { AnalyticsSummary } from '../../services/AnalyticsService';
-import { OTHER_CATEGORY, safeDiv, UNKNOWN_STORE } from '../../services/analyticsAggregation';
+import { safeDiv, UNKNOWN_STORE } from '../../services/analyticsAggregation';
+import CategoryHistoryService from '../../services/CategoryHistoryService';
+import UncategorisedPickerModal, { UncategorisedName } from '../../components/UncategorisedPickerModal';
+import { buildCategoryPie, showUncategorisedLine } from './categoryPie';
 import { capitalize } from '../../utils/itemGrouping';
 import { useUser } from '../../contexts/UserContext';
 import PriceHistoryService from '../../services/PriceHistoryService';
@@ -33,8 +36,7 @@ import { formatGBP } from '../../utils/money';
 
 const screenWidth = Dimensions.get('window').width;
 
-/** The ring's last slice when its categories don't all fit (task 248). */
-export const EVERYTHING_ELSE = 'Everything else';
+export { EVERYTHING_ELSE } from './categoryPie';
 
 const PieCenterLabel = ({ totalSpent, containerStyle, totalStyle, labelStyle }: {
   totalSpent: number;
@@ -207,20 +209,8 @@ const AnalyticsScreen = () => {
   }, [analytics?.spendingByStore, theme, styles]);
 
   const { categoryPieData, pieTotal } = useMemo(() => {
-    const categories = analytics?.categoryBreakdown;
-    if (!Array.isArray(categories) || categories.length === 0) {
-      return { categoryPieData: [] as { value: number; text: string; color: string }[], pieTotal: 0 };
-    }
-    // All from the theme (two were pinned dark-theme hexes, so in light
-    // mode the pie came out three muted colours and two neon ones), ordered
-    // so red and green are never adjacent slices.
-    //
-    // Six, not five: splitting Pantry and Beverages spread spend that used to
-    // land in one slice across several, and a top-five cut started hiding most
-    // of the basket (five named plus a grey "Everything else" when more
-    // categories than that have spend). Six is every accent the theme has — going wider means new
-    // tokens in both palettes, which belongs with the palette work in
-    // docs/DESIGN_AUDIT.md, not here.
+    // All from the theme, ordered so red and green are never adjacent
+    // slices. Six is every accent the theme has (see docs/DESIGN_AUDIT.md).
     const PIE_COLORS = [
       theme.accent.blue,
       theme.accent.orange,
@@ -229,39 +219,25 @@ const AnalyticsScreen = () => {
       theme.accent.red,
       theme.accent.yellow,
     ];
-    // The real "Other" (uncategorised spend) is never one of the named
-    // slices: folding the 7th category onward into it showed "Other £57" on a
-    // month where uncategorised spend was £9, the very complaint task 248
-    // fixed. When everything fits, the named slices are followed by "Other";
-    // when it doesn't, the top five are, and one grey "Everything else"
-    // slice holds the real Other, the smaller categories and any receipt
-    // spend no item accounts for.
-    const named = categories.filter(cat => cat.category !== OTHER_CATEGORY);
-    const fits = named.length <= PIE_COLORS.length;
-    const shown = fits ? named : named.slice(0, PIE_COLORS.length - 1);
-    const data = shown.map((cat, i) => ({
-      value: cat.totalSpent,
-      text: cat.category,
-      color: PIE_COLORS[i] || theme.text.tertiary,
-    }));
-
-    // The total is the period's spend, never the larger of it and the slices:
-    // the slices are scaled per trip to what was paid (analyticsAggregation,
-    // task 248 A7), so they can't exceed it. Taking the larger showed a £159
-    // ring beside "Total spent £145.68".
-    const shownSum = shown.reduce((sum, cat) => sum + cat.totalSpent, 0);
-    const total = analytics?.totalSpent ?? 0;
-    const remainder = total - shownSum;
-    // Below a penny it is float noise, not a slice.
-    if (remainder >= 0.01) {
-      data.push({
-        value: remainder,
-        text: fits ? OTHER_CATEGORY : EVERYTHING_ELSE,
-        color: theme.text.tertiary,
-      });
-    }
-    return { categoryPieData: data, pieTotal: total };
+    // Only chosen categories (task 250). The centre stays the period's
+    // Total spent; the money no slice holds is named under the ring.
+    const data = buildCategoryPie(analytics?.categoryBreakdown, PIE_COLORS, theme.text.tertiary);
+    return { categoryPieData: data, pieTotal: analytics?.totalSpent ?? 0 };
   }, [analytics?.categoryBreakdown, analytics?.totalSpent, theme]);
+
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const uncategorisedNames: UncategorisedName[] = useMemo(
+    () => (Array.isArray(analytics?.uncategorisedNames) ? analytics!.uncategorisedNames : []),
+    [analytics],
+  );
+  const pickCategory = useCallback(async (entry: UncategorisedName, category: string) => {
+    if (!user?.familyGroupId) throw new Error('No family group found');
+    await CategoryHistoryService.setCategoryForName(user.familyGroupId, entry.name, category, entry.itemIds);
+  }, [user?.familyGroupId]);
+  const closePicker = useCallback((picked: number) => {
+    setPickerOpen(false);
+    if (picked > 0) loadAnalytics('refresh');
+  }, [loadAnalytics]);
 
   // Hoisted out of the per-store map, which recomputed both across every store
   // for every row. reduce keeps the first on a tie, so only one store is
@@ -458,6 +434,29 @@ const AnalyticsScreen = () => {
         ) : (
           <Text style={styles.noData}>No category data available</Text>
         )}
+        {showUncategorisedLine(analytics?.uncategorisedTotal) && (
+          uncategorisedNames.length > 0 ? (
+            <TouchableOpacity
+              onPress={() => setPickerOpen(true)}
+              accessibilityRole="button"
+              style={styles.uncategorisedRow}
+            >
+              <Text style={styles.uncategorisedText}>
+                {`${formatGBP(analytics!.uncategorisedTotal)} not categorised · tap to set`}
+              </Text>
+            </TouchableOpacity>
+          ) : (
+            <Text style={[styles.uncategorisedText, styles.uncategorisedRow]}>
+              {`${formatGBP(analytics!.uncategorisedTotal)} not categorised`}
+            </Text>
+          )
+        )}
+        <UncategorisedPickerModal
+          visible={pickerOpen}
+          names={uncategorisedNames}
+          onPick={pickCategory}
+          onClose={closePicker}
+        />
       </View>
 
       {/* When you shop */}
@@ -873,6 +872,8 @@ const createStyles = (theme: Theme) => StyleSheet.create({
   // ── Shared section ────────────────────────────────────────────────────────
   cardTitle: { fontSize: TYPOGRAPHY.fontSize.lg, fontWeight: '700', color: theme.text.primary },
   cardSub:   { fontSize: TYPOGRAPHY.fontSize.sm, color: theme.text.secondary, marginTop: 2 },
+  uncategorisedRow: { marginTop: SPACING.sm, paddingVertical: SPACING.xs },
+  uncategorisedText: { fontSize: TYPOGRAPHY.fontSize.sm, color: theme.accent.blue, textAlign: 'center' },
   noData:    { fontSize: TYPOGRAPHY.fontSize.sm, color: theme.text.secondary, fontStyle: 'italic', textAlign: 'center', marginVertical: 20 },
 
   // ── Items tab ─────────────────────────────────────────────────────────────

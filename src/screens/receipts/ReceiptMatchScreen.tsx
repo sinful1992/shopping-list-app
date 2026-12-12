@@ -459,9 +459,9 @@ const ReceiptMatchScreen = () => {
         .forEach(i => ItemManager.recordPurchase(i, !itemsById.get(i.id)?.checked));
       if (newItems.length > 0 && !done.added) {
         if (!userId) throw new Error('User not authenticated');
-        // Filed under the category the family usually gives that name, else
-        // one guessed from its words: a receipt name ("Old Mout Cider Kiwi &
-        // Lime 500ml") is rarely one the family typed (task 248 L3). A new
+        // Filed under the category the family gave that name before (Other
+        // included), else none: never a guess from its words (task 250). A
+        // none shows in Analytics as "not categorised · tap to set". A new
         // line matched no list item, so there is no item category to take.
         const familyGroupId = shoppingList?.familyGroupId ?? '';
         const categories = await Promise.all(newItems.map(n =>

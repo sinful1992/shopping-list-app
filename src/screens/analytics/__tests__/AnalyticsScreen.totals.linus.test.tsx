@@ -88,22 +88,24 @@ async function slicesFor(summary: unknown) {
   return slices;
 }
 
-it('more categories than colours: top five, then "Everything else"; Other is not inflated', async () => {
+// Task 250: the ring holds only chosen categories (a chosen Other included);
+// money on uncategorised lines and unitemised trip money is never a slice.
+it('more categories than colours: top five, then "Everything else" of the chosen rest only', async () => {
   const slices = await slicesFor(summaryWith([
     ['Snacks & Sweets', 27.51], ['Tea & Coffee', 19.68], ['Meat', 19.51], ['Personal Care', 12.15],
     ['Dairy', 9.62], ['Other', 9.0], ['Cooking & Condiments', 7.5], ['Soft Drinks', 6.5], ['Bakery', 6.2],
   ], 145.68));
   expect(slices.map(s => s.text)).toEqual(['Snacks & Sweets', 'Tea & Coffee', 'Meat', 'Personal Care', 'Dairy', 'Everything else']);
-  expect(slices.reduce((a, s) => a + s.value, 0)).toBeCloseTo(145.68, 2);
-  expect(slices.find(s => s.text === 'Other')).toBeUndefined();
+  expect(slices[5].value).toBeCloseTo(9 + 7.5 + 6.5 + 6.2, 5);
+  expect(slices.reduce((a, s) => a + s.value, 0)).toBeCloseTo(117.67, 2);
 });
 
-it('six or fewer named categories: all shown, then "Other" for the rest', async () => {
+it('six or fewer: all shown, a chosen Other is its own slice, no leftover slice', async () => {
   const slices = await slicesFor(summaryWith([
     ['Meat', 10], ['Other', 3], ['Dairy', 5], ['Bakery', 2],
   ], 22));
-  expect(slices.map(s => s.text)).toEqual(['Meat', 'Dairy', 'Bakery', 'Other']);
-  expect(slices[3].value).toBeCloseTo(5, 5); // 3 uncategorised + 2 unitemised
+  expect(slices.map(s => s.text)).toEqual(['Meat', 'Dairy', 'Other', 'Bakery']);
+  expect(slices.reduce((a, s) => a + s.value, 0)).toBeCloseTo(20, 5); // the £2 gap is not a slice
 });
 
 it('exactly six named and no Other: no extra slice when they add up to the total', async () => {
